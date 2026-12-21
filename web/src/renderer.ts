@@ -188,12 +188,13 @@ export function renderPanel(
   const freezeReads = scenario === "not-null" && run.mode === "normal";
 
   const padX = 16;
-  const topBarY = 14;
+  const compact = width < 440;
+  const topBarY = 12;
   const topBarH = 4;
-  const laneTop = 48;
-  const readLaneH = freezeReads ? 62 : 42;
+  const laneTop = 64;
+  const readLaneH = freezeReads ? 64 : 44;
   const writeLaneBottom = height - readLaneH - 18;
-  const writeLaneH = Math.max(96, writeLaneBottom - laneTop);
+  const writeLaneH = Math.max(108, writeLaneBottom - laneTop);
   const readLaneTop = writeLaneBottom + 10;
   const gateX = Math.round(width * 0.62);
   const spawnX = padX;
@@ -201,6 +202,15 @@ export function renderPanel(
 
   const progress = t < 0 ? 0 : clamp(t / run.durationS, 0, 1);
   const lock = getLockState(run, scenario, t);
+
+  // Subtle before-gate vs after-gate zone tints so the barrier divides two states.
+  ctx.fillStyle =
+    lock.lockState === "blocked"
+      ? "rgba(229, 67, 53, 0.04)"
+      : "rgba(255, 255, 255, 0.015)";
+  ctx.fillRect(spawnX, laneTop, gateX - spawnX, readLaneTop + readLaneH - 4 - laneTop);
+  ctx.fillStyle = "rgba(31, 157, 115, 0.045)";
+  ctx.fillRect(gateX, laneTop, exitX - gateX, readLaneTop + readLaneH - 4 - laneTop);
 
   ctx.fillStyle = COLORS.track;
   ctx.fillRect(padX, topBarY, width - padX * 2, topBarH);
@@ -220,26 +230,40 @@ export function renderPanel(
   ctx.fillText(
     `${stepLabel} ${elapsed.toFixed(2)}s / ${run.durationS.toFixed(2)}s`,
     padX,
-    topBarY + topBarH + 8
+    topBarY + topBarH + 7
   );
 
+  // Completed zone label on the exit side of the gate.
   ctx.textAlign = "right";
-  const gateHeader =
+  ctx.fillStyle = COLORS.pass;
+  ctx.fillText("completed ▸", exitX, laneTop + 2);
+  ctx.textAlign = "left";
+
+  // Direct gate label anchored directly above the barrier line.
+  const gateStateWord =
     lock.lockState === "blocked"
-      ? freezeReads
-        ? `READ + WRITE GATE BLOCKED · ${lock.shortLockName}`
-        : `WRITE GATE BLOCKED · ${lock.shortLockName}`
+      ? "blocked"
       : lock.lockState === "concurrent"
-      ? `GATE OPEN · ${lock.shortLockName}`
-      : lock.shortLockName;
+      ? "open"
+      : "idle";
+  const gateLabelText = compact
+    ? `${lock.shortLockName} · ${gateStateWord}`
+    : `${lock.shortLockName} (${gateStateWord})`;
+  const gateLabelW = ctx.measureText(gateLabelText).width;
+  const gateLabelX = clamp(gateX - gateLabelW / 2, padX, exitX - gateLabelW);
   ctx.fillStyle =
     lock.lockState === "blocked"
       ? COLORS.blocked
       : lock.lockState === "concurrent"
       ? COLORS.pass
       : COLORS.muted;
-  ctx.fillText(gateHeader, width - padX, topBarY + topBarH + 8);
-  ctx.textAlign = "left";
+  ctx.fillText(gateLabelText, gateLabelX, laneTop - 21);
+  ctx.strokeStyle = ctx.fillStyle;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(gateX, laneTop - 6);
+  ctx.lineTo(gateX, laneTop);
+  ctx.stroke();
 
   // Subtle horizontal divider separating write and read lanes.
   ctx.strokeStyle = COLORS.rule;
@@ -249,10 +273,51 @@ export function renderPanel(
   ctx.lineTo(width - padX, readLaneTop - 5);
   ctx.stroke();
 
-  ctx.font = '11px "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
+  // Write lane entry label + left-to-right flow chevrons.
   ctx.fillStyle = COLORS.muted;
-  ctx.fillText("Writes", padX, laneTop);
-  ctx.fillText("Reads (PK select)", padX, readLaneTop + 2);
+  ctx.fillText(
+    compact ? "writes, 1 dot each" : "checkout writes, one dot each",
+    padX,
+    laneTop + 2
+  );
+  const arrowY = laneTop + writeLaneH * 0.55;
+  ctx.strokeStyle = "rgba(143, 152, 163, 0.35)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(padX + 2, arrowY);
+  ctx.lineTo(gateX - 18, arrowY);
+  ctx.stroke();
+  for (let cx = padX + 24; cx < gateX - 24; cx += 48) {
+    ctx.beginPath();
+    ctx.moveTo(cx - 4, arrowY - 3.5);
+    ctx.lineTo(cx, arrowY);
+    ctx.lineTo(cx - 4, arrowY + 3.5);
+    ctx.stroke();
+  }
+  // Short exit-zone directional cue after the barrier.
+  ctx.strokeStyle = "rgba(31, 157, 115, 0.32)";
+  ctx.beginPath();
+  ctx.moveTo(gateX + 14, arrowY);
+  ctx.lineTo(exitX - 4, arrowY);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(exitX - 9, arrowY - 3.5);
+  ctx.lineTo(exitX - 4, arrowY);
+  ctx.lineTo(exitX - 9, arrowY + 3.5);
+  ctx.stroke();
+
+  // Read lane identity (left) and dynamic state (right of gate).
+  ctx.fillStyle = COLORS.muted;
+  ctx.fillText(compact ? "reads" : "reads (PK select)", padX, readLaneTop + 2);
+  ctx.textAlign = "right";
+  const readsBlockedNow = freezeReads && lock.lockState === "blocked";
+  ctx.fillStyle = readsBlockedNow ? COLORS.blocked : COLORS.read;
+  ctx.fillText(
+    readsBlockedNow ? "reads queued too" : "reads keep flowing",
+    exitX,
+    readLaneTop + 2
+  );
+  ctx.textAlign = "left";
 
   // Physical barrier for writes.
   if (lock.lockState === "blocked") {
@@ -414,6 +479,54 @@ export function renderPanel(
         drawDot(x, readMidY + yOffset, rad, COLORS.read, alpha);
       }
     }
+  }
+
+  // Queue callout with leader line pointing to the blocked write queue without covering dots.
+  if (run.mode === "normal" && lock.lockState === "blocked" && queuedWriteTotal >= 5) {
+    const colCount = Math.ceil(queuedWriteTotal / rowsPerCol);
+    const queueLeftX = Math.max(spawnX, queueAnchorX - (colCount - 1) * colPitch - baseRadius * 2);
+    const filledRows = Math.min(queuedWriteTotal, rowsPerCol);
+    const queueTopY = queueBaseY - (filledRows - 1) * rowPitch - baseRadius * 2;
+    const calloutText = compact
+      ? `${inflightWrites} queued`
+      : `${inflightWrites} queued behind ${lock.shortLockName}`;
+    ctx.font = '11px "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
+    const textW = ctx.measureText(calloutText).width;
+
+    // Prefer above the queue; if the stack nears the lane header, shift left into open space.
+    const aboveY = laneTop + 20;
+    const placeLeft = queueTopY < aboveY + 22 && queueLeftX - textW - 14 >= padX;
+    const anchorX = placeLeft
+      ? queueLeftX - 8
+      : clamp((queueLeftX + queueAnchorX) / 2, padX + textW / 2, gateX - 14 - textW / 2);
+    const textX = placeLeft
+      ? clamp(queueLeftX - textW - 14, padX, gateX - textW - 18)
+      : anchorX - textW / 2;
+    const textY = placeLeft ? clamp(queueTopY + 4, aboveY, writeLaneBottom - 16) : aboveY;
+    const targetX = placeLeft ? queueLeftX - 2 : clamp(anchorX, queueLeftX + 2, queueAnchorX - 2);
+    const targetY = placeLeft ? textY + 6 : Math.max(textY + 16, queueTopY - 3);
+
+    ctx.strokeStyle = "rgba(229, 67, 53, 0.72)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (placeLeft) {
+      ctx.moveTo(textX + textW + 4, textY + 6);
+      ctx.lineTo(targetX, targetY);
+    } else {
+      ctx.moveTo(targetX, textY + 14);
+      ctx.lineTo(targetX, targetY);
+    }
+    ctx.stroke();
+
+    ctx.fillStyle = COLORS.blocked;
+    ctx.beginPath();
+    ctx.arc(targetX, targetY, 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "rgba(16, 20, 24, 0.88)";
+    ctx.fillRect(textX - 3, textY - 2, textW + 6, 15);
+    ctx.fillStyle = COLORS.blocked;
+    ctx.fillText(calloutText, textX, textY);
   }
 
   return {

@@ -208,11 +208,15 @@ function applyMetadata(
   concurrentEls.panel.setAttribute("aria-label", `${copy.concurrentTitle} replay`);
   normalEls.canvas.setAttribute(
     "aria-label",
-    `Write and read request flow during ${copy.normalTitle}`
+    scenario === "not-null"
+      ? "One dot per checkout request moves left to right toward the orders table; direct SET NOT NULL holds AccessExclusiveLock and queues both writes and reads behind the barrier."
+      : "One dot per checkout request moves left to right toward the orders table; plain CREATE INDEX holds ShareLock and queues red writes behind the barrier while blue reads keep flowing."
   );
   concurrentEls.canvas.setAttribute(
     "aria-label",
-    `Write and read request flow during ${copy.concurrentTitle}`
+    scenario === "not-null"
+      ? "One dot per checkout request moves left to right through the open gate during the CHECK NOT VALID and VALIDATE sequence, exiting green as completed."
+      : "One dot per checkout request moves left to right through the open gate during CREATE INDEX CONCURRENTLY, exiting green as completed while blue reads keep flowing."
   );
 
   scrub.min = String(min);
