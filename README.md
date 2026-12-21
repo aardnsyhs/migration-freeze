@@ -1,5 +1,7 @@
 # Migration Freeze
 
+[![CI](https://github.com/aardnsyhs/migration-freeze/actions/workflows/ci.yml/badge.svg)](https://github.com/aardnsyhs/migration-freeze/actions/workflows/ci.yml)
+
 A busy shop updates its database. Shoppers keep checking out. What happens
 to their orders while the update runs?
 
