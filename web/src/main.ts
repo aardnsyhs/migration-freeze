@@ -1,3 +1,9 @@
+import "@fontsource/ibm-plex-sans/400.css";
+import "@fontsource/ibm-plex-sans/500.css";
+import "@fontsource/ibm-plex-sans/600.css";
+import "@fontsource/ibm-plex-mono/400.css";
+import "@fontsource/ibm-plex-mono/500.css";
+import "@fontsource/ibm-plex-mono/600.css";
 import "./styles.css";
 import { renderPanel } from "./renderer";
 import type { PanelSnapshot, ScenarioName, TraceBundle } from "./types";
@@ -5,6 +11,8 @@ import type { PanelSnapshot, ScenarioName, TraceBundle } from "./types";
 const SCENARIO_COPY: Record<
   ScenarioName,
   {
+    headline: string;
+    sub: string;
     normalTitle: string;
     concurrentTitle: string;
     freezeFrameS: number;
@@ -12,12 +20,16 @@ const SCENARIO_COPY: Record<
   }
 > = {
   index: {
+    headline: "Writes stop. Reads don't.",
+    sub: "A plain CREATE INDEX holds ShareLock and queues every writer until the build ends. CONCURRENTLY keeps both lanes open at a higher wall-time cost.",
     normalTitle: "CREATE INDEX",
     concurrentTitle: "CREATE INDEX CONCURRENTLY",
     freezeFrameS: 3.2,
     tracePath: "./trace-index.json",
   },
   "not-null": {
+    headline: "Reads stop too.",
+    sub: "Direct SET NOT NULL holds AccessExclusiveLock and blocks reads alongside writes. Validating a NOT VALID check constraint first keeps traffic moving.",
     normalTitle: "SET NOT NULL (direct)",
     concurrentTitle: "CHECK + VALIDATE (safe sequence)",
     freezeFrameS: 0.35,
@@ -71,6 +83,10 @@ function updatePanelUI(
     "is-blocked",
     snap.lockState === "blocked" && snap.inflightWrites > 10
   );
+  els.inflightWrites.classList.toggle(
+    "is-concurrent",
+    snap.lockState === "concurrent"
+  );
   els.completedWrites.textContent = String(snap.completedWrites);
 
   els.inflightReads.textContent = String(snap.inflightReads);
@@ -116,20 +132,53 @@ function readInitialScenario(): ScenarioName {
   return param === "not-null" ? "not-null" : "index";
 }
 
-function setSummaryItems(items: Array<[string, string]>): void {
-  const list = getEl("summary-list");
+function setVerdictStats(items: Array<[string, string]>): void {
+  const list = getEl("verdict-stats");
   list.replaceChildren(
     ...items.map(([label, value]) => {
       const wrap = document.createElement("div");
-      wrap.className = "summary-item";
-      const dt = document.createElement("dt");
-      dt.textContent = label;
+      wrap.className = "verdict-item";
       const dd = document.createElement("dd");
       dd.textContent = value;
-      wrap.append(dt, dd);
+      const dt = document.createElement("dt");
+      dt.textContent = label;
+      wrap.append(dd, dt);
       return wrap;
     })
   );
+}
+
+function setSummaryTable(items: Array<[string, string]>): void {
+  const head = getEl("summary-head");
+  const row = getEl("summary-row");
+  head.replaceChildren(
+    ...items.map(([label]) => {
+      const th = document.createElement("th");
+      th.scope = "col";
+      th.textContent = label;
+      return th;
+    })
+  );
+  row.replaceChildren(
+    ...items.map(([, value]) => {
+      const td = document.createElement("td");
+      td.textContent = value;
+      return td;
+    })
+  );
+}
+
+function positionMarker(
+  el: HTMLElement,
+  value: number,
+  min: number,
+  max: number,
+  label: string
+): void {
+  const pct = ((value - min) / (max - min)) * 100;
+  el.style.left = `${Math.max(0, Math.min(100, pct))}%`;
+  const span = el.querySelector("span");
+  if (span) span.textContent = label;
 }
 
 function applyMetadata(
@@ -142,16 +191,16 @@ function applyMetadata(
   const copy = SCENARIO_COPY[scenario];
   const rowsM = (trace.meta.rows / 1_000_000).toFixed(0);
   const { normal, concurrent } = trace.medians;
+  const min = trace.meta.windowStartS;
+  const max = trace.meta.windowEndS;
 
-  getEl("subtitle").textContent =
-    scenario === "not-null"
-      ? `${rowsM}M orders, ${trace.meta.writeRate} writes/sec, ${trace.meta.readRate} reads/sec`
-      : `${rowsM}M orders, ${trace.meta.writeRate} writes/sec`;
+  getEl("hero-headline").textContent = copy.headline;
+  getEl("hero-sub").textContent = copy.sub;
 
   getEl("source-note").textContent =
     scenario === "not-null"
-      ? `PostgreSQL ${trace.meta.postgresVersion.split(" ")[0]}, Docker measurement on a laptop.`
-      : `PostgreSQL ${trace.meta.postgresVersion}, local VM measurement.`;
+      ? `PostgreSQL ${trace.meta.postgresVersion.split(" ")[0]}, Docker on a laptop`
+      : `PostgreSQL ${trace.meta.postgresVersion}, local VM`;
 
   normalEls.title.textContent = copy.normalTitle;
   concurrentEls.title.textContent = copy.concurrentTitle;
@@ -166,59 +215,81 @@ function applyMetadata(
     `Write and read request flow during ${copy.concurrentTitle}`
   );
 
-  scrub.min = String(trace.meta.windowStartS);
-  scrub.max = String(trace.meta.windowEndS);
-  getEl("tick-start").textContent = `${trace.meta.windowStartS}s`;
-  getEl("tick-zero").textContent = scenario === "not-null" ? "0s start" : "0s build start";
-  getEl("tick-normal-end").textContent = formatTickDuration(trace.normal.durationS);
-  getEl("tick-concurrent-end").textContent = formatTickDuration(trace.concurrent.durationS);
-  getEl("tick-end").textContent = `+${trace.meta.windowEndS}s`;
+  scrub.min = String(min);
+  scrub.max = String(max);
+  getEl("tick-start").textContent = `${min}s`;
+  getEl("tick-end").textContent = `+${max}s`;
+  positionMarker(getEl("marker-zero"), 0, min, max, "0s");
+  positionMarker(
+    getEl("marker-normal"),
+    trace.normal.durationS,
+    min,
+    max,
+    formatTickDuration(trace.normal.durationS)
+  );
+  positionMarker(
+    getEl("marker-concurrent"),
+    trace.concurrent.durationS,
+    min,
+    max,
+    formatTickDuration(trace.concurrent.durationS)
+  );
 
   if (scenario === "not-null") {
-    setSummaryItems([
-      ["Dataset", `${rowsM}M orders`],
-      ["Traffic", `${trace.meta.writeRate} writes/sec, ${trace.meta.readRate} reads/sec`],
+    setVerdictStats([
       [
-        "Read latency",
-        `read p95 ${formatMs(normal.readP95Ms)} vs ${formatMs(concurrent.readP95Ms)}`,
+        "Read p95 (direct vs safe)",
+        `${formatMs(normal.readP95Ms)} vs ${formatMs(concurrent.readP95Ms)}`,
       ],
       [
         "Reads completed",
         `${formatMedianCount(normal.readsCompleted)}/${formatMedianCount(normal.readsScheduled)} vs ${formatMedianCount(concurrent.readsCompleted)}/${formatMedianCount(concurrent.readsScheduled)}`,
       ],
       [
-        "Write latency",
-        `write p95 ${formatMs(normal.writeP95Ms)} vs ${formatMs(concurrent.writeP95Ms)}`,
-      ],
-      [
         "Duration",
-        `run ${normal.durationS.toFixed(2)} s vs ${concurrent.durationS.toFixed(2)} s`,
+        `${normal.durationS.toFixed(2)}s vs ${concurrent.durationS.toFixed(2)}s`,
       ],
+    ]);
+    setSummaryTable([
+      ["Dataset", `${rowsM}M orders`],
+      ["Traffic", `${trace.meta.writeRate} writes/s, ${trace.meta.readRate} reads/s`],
+      ["Read p95", `${formatMs(normal.readP95Ms)} vs ${formatMs(concurrent.readP95Ms)}`],
+      [
+        "Reads completed",
+        `${formatMedianCount(normal.readsCompleted)}/${formatMedianCount(normal.readsScheduled)} vs ${formatMedianCount(concurrent.readsCompleted)}/${formatMedianCount(concurrent.readsScheduled)}`,
+      ],
+      ["Write p95", `${formatMs(normal.writeP95Ms)} vs ${formatMs(concurrent.writeP95Ms)}`],
+      ["Duration", `${normal.durationS.toFixed(2)} s vs ${concurrent.durationS.toFixed(2)} s`],
     ]);
     getEl("footnote").textContent =
       "Replay uses measured runs 1 and 2 from results/validation-not-null-3m.json. " +
-      "Summary figures above are medians across two runs per mode. " +
+      "Summary figures are medians across two runs per mode. " +
       `Caveat: baseline write p95 was elevated in both modes (${formatMs(normal.baselineWriteP95Ms)} normal, ${formatMs(concurrent.baselineWriteP95Ms)} safe) while baseline reads stayed normal (${formatMs(normal.baselineReadP95Ms)} vs ${formatMs(concurrent.baselineReadP95Ms)}).`;
   } else {
-    setSummaryItems([
-      ["Dataset", `${rowsM}M orders`],
-      ["Write rate", `${trace.meta.writeRate} writes/sec`],
+    setVerdictStats([
       [
-        "Queue peak",
-        `peak ${normal.peakInflightWrites} vs ${concurrent.peakInflightWrites} in flight`,
+        "Peak in flight (plain vs concurrent)",
+        `${normal.peakInflightWrites} vs ${concurrent.peakInflightWrites}`,
       ],
       [
-        "Latency",
-        `write p95 ${formatMs(normal.writeP95Ms)} vs ${formatMs(concurrent.writeP95Ms)}`,
+        "Write p95",
+        `${formatMs(normal.writeP95Ms)} vs ${formatMs(concurrent.writeP95Ms)}`,
       ],
       [
         "Duration",
-        `build ${normal.durationS.toFixed(2)} s vs ${concurrent.durationS.toFixed(2)} s`,
+        `${normal.durationS.toFixed(2)}s vs ${concurrent.durationS.toFixed(2)}s`,
       ],
+    ]);
+    setSummaryTable([
+      ["Dataset", `${rowsM}M orders`],
+      ["Traffic", `${trace.meta.writeRate} writes/s, ${trace.meta.readRate} reads/s`],
+      ["Peak in flight", `${normal.peakInflightWrites} vs ${concurrent.peakInflightWrites}`],
+      ["Write p95", `${formatMs(normal.writeP95Ms)} vs ${formatMs(concurrent.writeP95Ms)}`],
+      ["Duration", `${normal.durationS.toFixed(2)} s vs ${concurrent.durationS.toFixed(2)} s`],
     ]);
     getEl("footnote").textContent =
       "Replay uses measured runs 1 and 2 from results/validation-3m.json. " +
-      "Summary figures above are medians across two runs per mode from REPORT.md. " +
+      "Summary figures are medians across two runs per mode from REPORT.md. " +
       "Waiting sessions are capped by the 50-connection write pool; in-flight counts include the application queue.";
   }
 }
@@ -226,16 +297,20 @@ function applyMetadata(
 async function init(): Promise<void> {
   const normalEls = getPanelEls("normal");
   const concurrentEls = getPanelEls("concurrent");
+  const scenarioSwitch = getEl("scenario-switch");
   const btnPlay = getEl<HTMLButtonElement>("btn-play");
+  const iconPlay = btnPlay.querySelector<SVGElement>(".icon-play");
+  const iconPause = btnPlay.querySelector<SVGElement>(".icon-pause");
   const btnRestart = getEl<HTMLButtonElement>("btn-restart");
   const scrub = getEl<HTMLInputElement>("scrub");
   const timeReadout = getEl<HTMLOutputElement>("time-readout");
   const speedButtons = Array.from(
-    document.querySelectorAll<HTMLButtonElement>(".btn-speed")
+    document.querySelectorAll<HTMLButtonElement>(".dock-speed")
   );
   const scenarioButtons = Array.from(
     document.querySelectorAll<HTMLButtonElement>(".btn-scenario")
   );
+  const statusBanner = getEl("status-banner");
 
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const cache = new Map<ScenarioName, TraceBundle>();
@@ -247,7 +322,22 @@ async function init(): Promise<void> {
   let speed = 1;
   let lastFrameMs = performance.now();
 
+  const setStatus = (message: string | null, isError = false): void => {
+    if (!message) {
+      statusBanner.hidden = true;
+      statusBanner.textContent = "";
+      statusBanner.classList.remove("is-error");
+      statusBanner.setAttribute("role", "status");
+      return;
+    }
+    statusBanner.hidden = false;
+    statusBanner.textContent = message;
+    statusBanner.classList.toggle("is-error", isError);
+    statusBanner.setAttribute("role", isError ? "alert" : "status");
+  };
+
   const syncScenarioButtons = (): void => {
+    scenarioSwitch.dataset.active = scenario;
     for (const btn of scenarioButtons) {
       const active = btn.dataset.scenario === scenario;
       btn.classList.toggle("is-active", active);
@@ -256,8 +346,9 @@ async function init(): Promise<void> {
   };
 
   const syncControls = (): void => {
-    btnPlay.textContent = playing ? "Pause" : "Play";
     btnPlay.setAttribute("aria-label", playing ? "Pause replay" : "Play replay");
+    if (iconPlay) iconPlay.toggleAttribute("hidden", playing);
+    if (iconPause) iconPause.toggleAttribute("hidden", !playing);
     scrub.value = currentTime.toFixed(2);
     timeReadout.textContent = formatTime(currentTime);
   };
@@ -274,22 +365,6 @@ async function init(): Promise<void> {
     updatePanelUI(normalEls, normalSnap, scenario === "not-null");
     updatePanelUI(concurrentEls, concurrentSnap, false);
     syncControls();
-  };
-
-  const statusBanner = getEl("status-banner");
-
-  const setStatus = (message: string | null, isError = false): void => {
-    if (!message) {
-      statusBanner.hidden = true;
-      statusBanner.textContent = "";
-      statusBanner.classList.remove("is-error");
-      statusBanner.setAttribute("role", "status");
-      return;
-    }
-    statusBanner.hidden = false;
-    statusBanner.textContent = message;
-    statusBanner.classList.toggle("is-error", isError);
-    statusBanner.setAttribute("role", isError ? "alert" : "status");
   };
 
   const loadScenario = async (next: ScenarioName, updateUrl: boolean): Promise<void> => {

@@ -14,26 +14,24 @@
       content="Side-by-side replay of measured PostgreSQL lock queues during CREATE INDEX and SET NOT NULL migrations."
     />
     <meta property="og:type" content="website" />
-    <meta name="theme-color" content="#f4f4f4" />
+    <meta name="theme-color" content="#f4f2ec" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   </head>
   <body>
     <div id="app">
       <header class="masthead">
-        <div class="masthead-title">
-          <h1>Migration Freeze</h1>
-          <p class="masthead-sub" id="subtitle">3M orders, 80 writes/sec</p>
-        </div>
-        <div class="scenario-switch" role="group" aria-label="Migration scenario">
+        <span class="wordmark">Migration Freeze</span>
+        <div class="scenario-switch" id="scenario-switch" data-active="index" role="group" aria-label="Migration scenario">
+          <span class="switch-thumb" aria-hidden="true"></span>
           <button
             type="button"
-            class="btn btn-scenario is-active"
+            class="btn-scenario is-active"
             data-scenario="index"
             aria-pressed="true"
           >CREATE INDEX</button>
           <button
             type="button"
-            class="btn btn-scenario"
+            class="btn-scenario"
             data-scenario="not-null"
             aria-pressed="false"
           >SET NOT NULL</button>
@@ -41,49 +39,44 @@
         <p class="source-note" id="source-note">PostgreSQL 16.2, local VM measurement.</p>
       </header>
 
-      <div class="intro-bar">
-        <p class="intro-text">
-          Recorded open-loop checkout traffic replayed against the migration lock window. Compare when requests queue behind the gate vs when they pass through.
-        </p>
-        <ul class="legend" aria-label="Request dot legend">
-          <li><span class="legend-dot is-write" aria-hidden="true"></span>Write</li>
-          <li><span class="legend-dot is-read" aria-hidden="true"></span>Read</li>
-          <li><span class="legend-dot is-blocked" aria-hidden="true"></span>Blocked</li>
-          <li><span class="legend-dot is-completed" aria-hidden="true"></span>Completed</li>
-        </ul>
-      </div>
+      <section class="hero" aria-label="Scenario headline and median verdict">
+        <div class="hero-copy">
+          <h1 class="display-title" id="hero-headline">Writes stop. Reads don't.</h1>
+          <p class="hero-sub" id="hero-sub">
+            Recorded open-loop checkout traffic replayed against the migration lock window.
+          </p>
+          <ul class="legend" aria-label="Request dot legend">
+            <li><span class="legend-dot is-write" aria-hidden="true"></span>Write</li>
+            <li><span class="legend-dot is-read" aria-hidden="true"></span>Read</li>
+            <li><span class="legend-dot is-blocked" aria-hidden="true"></span>Blocked queue</li>
+            <li><span class="legend-dot is-completed" aria-hidden="true"></span>Completed</li>
+          </ul>
+        </div>
+        <dl class="verdict-stats" id="verdict-stats" aria-label="Median benchmark verdict"></dl>
+      </section>
 
       <div class="status-banner" id="status-banner" role="status" aria-live="polite" hidden></div>
 
       <main class="stage" aria-label="Side-by-side migration replay">
         <section class="panel" id="panel-normal" aria-label="CREATE INDEX replay">
           <div class="panel-head">
-            <h2 class="sql-title" id="title-normal">CREATE INDEX</h2>
-            <div class="panel-head-meta">
-              <span class="head-progress" id="progress-normal" aria-label="Migration progress">0%</span>
-              <span class="lock-readout" id="lock-normal">
+            <div class="panel-identity">
+              <h2 class="sql-title" id="title-normal">CREATE INDEX</h2>
+              <p class="lock-readout" id="lock-normal">
                 <span class="lock-swatch" id="swatch-normal" aria-hidden="true"></span>
                 <span id="lock-text-normal">Idle</span>
-              </span>
+              </p>
+            </div>
+            <div class="hero-counter">
+              <span class="hero-counter-value" id="inflight-writes-normal">0</span>
+              <span class="hero-counter-label">in-flight writes</span>
             </div>
           </div>
-          <div class="metrics">
-            <div class="metric">
-              <span class="metric-label">In-flight writes</span>
-              <span class="metric-value" id="inflight-writes-normal">0</span>
-            </div>
-            <div class="metric">
-              <span class="metric-label">Writes done</span>
-              <span class="metric-value" id="completed-writes-normal">0</span>
-            </div>
-            <div class="metric">
-              <span class="metric-label">In-flight reads</span>
-              <span class="metric-value" id="inflight-reads-normal">0</span>
-            </div>
-            <div class="metric">
-              <span class="metric-label">Reads done</span>
-              <span class="metric-value" id="completed-reads-normal">0</span>
-            </div>
+          <div class="panel-counters">
+            <span>Writes done <strong id="completed-writes-normal">0</strong></span>
+            <span>In-flight reads <strong id="inflight-reads-normal">0</strong></span>
+            <span>Reads done <strong id="completed-reads-normal">0</strong></span>
+            <span>Progress <strong id="progress-normal">0%</strong></span>
           </div>
           <div class="canvas-wrap">
             <canvas id="canvas-normal" aria-label="Write and read request flow during CREATE INDEX"></canvas>
@@ -92,32 +85,23 @@
 
         <section class="panel" id="panel-concurrent" aria-label="CREATE INDEX CONCURRENTLY replay">
           <div class="panel-head">
-            <h2 class="sql-title" id="title-concurrent">CREATE INDEX CONCURRENTLY</h2>
-            <div class="panel-head-meta">
-              <span class="head-progress" id="progress-concurrent" aria-label="Migration progress">0%</span>
-              <span class="lock-readout" id="lock-concurrent">
+            <div class="panel-identity">
+              <h2 class="sql-title" id="title-concurrent">CREATE INDEX CONCURRENTLY</h2>
+              <p class="lock-readout" id="lock-concurrent">
                 <span class="lock-swatch" id="swatch-concurrent" aria-hidden="true"></span>
                 <span id="lock-text-concurrent">Idle</span>
-              </span>
+              </p>
+            </div>
+            <div class="hero-counter">
+              <span class="hero-counter-value" id="inflight-writes-concurrent">0</span>
+              <span class="hero-counter-label">in-flight writes</span>
             </div>
           </div>
-          <div class="metrics">
-            <div class="metric">
-              <span class="metric-label">In-flight writes</span>
-              <span class="metric-value" id="inflight-writes-concurrent">0</span>
-            </div>
-            <div class="metric">
-              <span class="metric-label">Writes done</span>
-              <span class="metric-value" id="completed-writes-concurrent">0</span>
-            </div>
-            <div class="metric">
-              <span class="metric-label">In-flight reads</span>
-              <span class="metric-value" id="inflight-reads-concurrent">0</span>
-            </div>
-            <div class="metric">
-              <span class="metric-label">Reads done</span>
-              <span class="metric-value" id="completed-reads-concurrent">0</span>
-            </div>
+          <div class="panel-counters">
+            <span>Writes done <strong id="completed-writes-concurrent">0</strong></span>
+            <span>In-flight reads <strong id="inflight-reads-concurrent">0</strong></span>
+            <span>Reads done <strong id="completed-reads-concurrent">0</strong></span>
+            <span>Progress <strong id="progress-concurrent">0%</strong></span>
           </div>
           <div class="canvas-wrap">
             <canvas id="canvas-concurrent" aria-label="Write and read request flow during CREATE INDEX CONCURRENTLY"></canvas>
@@ -125,39 +109,65 @@
         </section>
       </main>
 
-      <section class="controls" aria-label="Playback controls">
-        <div class="control-buttons">
-          <button type="button" id="btn-play" class="btn btn-primary" aria-label="Play replay">Play</button>
-          <button type="button" id="btn-restart" class="btn" aria-label="Restart replay">Restart</button>
+      <section class="dock" aria-label="Playback controls">
+        <div class="dock-controls">
+          <button type="button" id="btn-play" class="dock-btn dock-btn-play" aria-label="Play replay">
+            <svg class="icon-play" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <path d="M4 2.5l9 5.5-9 5.5V2.5z" fill="currentColor"/>
+            </svg>
+            <svg class="icon-pause" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" hidden>
+              <rect x="3" y="2.5" width="3.5" height="11" fill="currentColor"/>
+              <rect x="9.5" y="2.5" width="3.5" height="11" fill="currentColor"/>
+            </svg>
+          </button>
+          <button type="button" id="btn-restart" class="dock-btn" aria-label="Restart replay">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <path d="M3 8a5 5 0 1 1 1.4 3.5l1.1-1.1A3.5 3.5 0 1 0 4.5 8H6.5L3.8 11 1 8h2z" fill="currentColor"/>
+            </svg>
+          </button>
           <div class="speed-group" role="group" aria-label="Playback speed">
-            <button type="button" class="btn btn-speed" data-speed="0.5" aria-pressed="false">0.5x</button>
-            <button type="button" class="btn btn-speed is-active" data-speed="1" aria-pressed="true">1x</button>
-            <button type="button" class="btn btn-speed" data-speed="2" aria-pressed="false">2x</button>
+            <button type="button" class="dock-speed" data-speed="0.5" aria-pressed="false">0.5x</button>
+            <button type="button" class="dock-speed is-active" data-speed="1" aria-pressed="true">1x</button>
+            <button type="button" class="dock-speed" data-speed="2" aria-pressed="false">2x</button>
           </div>
           <output class="time-readout" id="time-readout" for="scrub">0.00 s</output>
         </div>
-        <div class="scrub-wrap">
-          <input
-            type="range"
-            id="scrub"
-            min="-2"
-            max="7"
-            step="0.01"
-            value="0"
-            aria-label="Timeline position in seconds relative to migration start"
-          />
-          <div class="scrub-ticks" aria-hidden="true">
+
+        <div class="dock-scrub">
+          <div class="scrub-track-wrap">
+            <input
+              type="range"
+              id="scrub"
+              min="-2"
+              max="7"
+              step="0.01"
+              value="0"
+              aria-label="Timeline position in seconds relative to migration start"
+            />
+            <div class="scrub-markers" id="scrub-markers" aria-hidden="true">
+              <span class="marker" id="marker-zero"><span>0s</span></span>
+              <span class="marker is-blocked" id="marker-normal"><span></span></span>
+              <span class="marker is-concurrent" id="marker-concurrent"><span></span></span>
+            </div>
+          </div>
+          <div class="scrub-bounds" aria-hidden="true">
             <span id="tick-start">-2s</span>
-            <span id="tick-zero">0s build start</span>
-            <span id="tick-normal-end">+3.6s</span>
-            <span id="tick-concurrent-end">+4.4s</span>
             <span id="tick-end">+7s</span>
           </div>
         </div>
       </section>
 
       <footer class="summary" aria-label="Measured benchmark summary">
-        <dl class="summary-list" id="summary-list"></dl>
+        <div class="summary-table-wrap">
+          <table class="summary-table">
+            <thead>
+              <tr id="summary-head"></tr>
+            </thead>
+            <tbody>
+              <tr id="summary-row"></tr>
+            </tbody>
+          </table>
+        </div>
         <p class="footnote" id="footnote"></p>
       </footer>
     </div>
