@@ -30,7 +30,7 @@
               <span class="metric-value" id="inflight-normal">0</span>
             </div>
             <div class="metric">
-              <span class="metric-label">Completed writes</span>
+              <span class="metric-label">Completed during build</span>
               <span class="metric-value" id="completed-normal">0</span>
             </div>
             <div class="metric">
@@ -57,7 +57,7 @@
               <span class="metric-value" id="inflight-concurrent">0</span>
             </div>
             <div class="metric">
-              <span class="metric-label">Completed writes</span>
+              <span class="metric-label">Completed during build</span>
               <span class="metric-value" id="completed-concurrent">0</span>
             </div>
             <div class="metric">
@@ -128,6 +128,7 @@
         <p class="footnote">
           Replay uses measured runs 1 and 2 from results/validation-3m.json.
           Summary figures above are medians across two runs per mode from REPORT.md.
+          Waiting sessions are capped by the 50-connection write pool; in-flight counts include the application queue.
         </p>
       </footer>
     </div>

@@ -1,3 +1,4 @@
+import "./styles.css";
 import { renderPanel } from "./renderer";
 import type { PanelSnapshot, TraceBundle } from "./types";
 

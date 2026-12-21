@@ -4,7 +4,7 @@ const APPROACH_S = 0.55;
 const EXIT_S = 0.55;
 
 const COLORS = {
-  bg: "#fbfaf7",
+  bg: "#ffffff",
   ink: "#171717",
   muted: "#57554e",
   rule: "#d6d3c9",
@@ -201,12 +201,15 @@ export function renderPanel(
     const [kind, s, e] = run.requests[i];
 
     if (kind === 0) {
-      if (e <= t) completedWrites++;
+      if (s >= 0 && e <= t) completedWrites++;
       if (s <= t && t < e) inflightWrites++;
 
       if (t < s - APPROACH_S || t > e + EXIT_S) continue;
 
       if (t < s) {
+        // During the freeze, arrivals join the queue when scheduled;
+        // drawing them approaching would fly them through the queue.
+        if (run.mode === "normal" && t >= 0) continue;
         // Approaching the gate.
         const frac = (t - (s - APPROACH_S)) / APPROACH_S;
         const x = spawnX + frac * (gateX - 18 - spawnX);
