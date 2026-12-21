@@ -41,12 +41,35 @@ body {
 
 .masthead {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px 24px;
+  gap: 12px 20px;
   flex-wrap: wrap;
   border-bottom: 1px solid var(--rule);
   padding-bottom: 12px;
+}
+
+.scenario-switch {
+  display: inline-flex;
+  flex-wrap: wrap;
+}
+
+.btn-scenario {
+  min-width: 124px;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+
+.btn-scenario + .btn-scenario {
+  margin-left: -1px;
+}
+
+.btn-scenario.is-active {
+  background: var(--ink);
+  color: var(--surface);
+  border-color: var(--ink);
+  position: relative;
+  z-index: 1;
 }
 
 .masthead-title {
@@ -114,6 +137,21 @@ body {
   letter-spacing: -0.01em;
 }
 
+.panel-head-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.head-progress {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
 .lock-readout {
   display: inline-flex;
   align-items: center;
@@ -150,7 +188,7 @@ body {
 
 .metrics {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   border-bottom: 1px solid var(--rule);
 }
 
@@ -400,6 +438,18 @@ input[type="range"]::-moz-range-thumb {
 
   .canvas-wrap {
     min-height: 220px;
+  }
+
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .metric:nth-child(3) {
+    border-left: none;
+  }
+
+  .metric:nth-child(n + 3) {
+    border-top: 1px solid var(--rule);
   }
 
   .metric {

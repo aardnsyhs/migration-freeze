@@ -12,30 +12,51 @@
           <h1>Migration Freeze</h1>
           <p class="masthead-sub" id="subtitle">3M orders, 80 writes/sec</p>
         </div>
+        <div class="scenario-switch" role="group" aria-label="Migration scenario">
+          <button
+            type="button"
+            class="btn btn-scenario is-active"
+            data-scenario="index"
+            aria-pressed="true"
+          >CREATE INDEX</button>
+          <button
+            type="button"
+            class="btn btn-scenario"
+            data-scenario="not-null"
+            aria-pressed="false"
+          >SET NOT NULL</button>
+        </div>
         <p class="source-note" id="source-note">PostgreSQL 16.2, local VM measurement.</p>
       </header>
 
       <main class="stage" aria-label="Side-by-side migration replay">
         <section class="panel" id="panel-normal" aria-label="CREATE INDEX replay">
           <div class="panel-head">
-            <h2 class="sql-title">CREATE INDEX</h2>
-            <span class="lock-readout" id="lock-normal">
-              <span class="lock-swatch" id="swatch-normal" aria-hidden="true"></span>
-              <span id="lock-text-normal">Idle</span>
-            </span>
+            <h2 class="sql-title" id="title-normal">CREATE INDEX</h2>
+            <div class="panel-head-meta">
+              <span class="head-progress" id="progress-normal" aria-label="Migration progress">0%</span>
+              <span class="lock-readout" id="lock-normal">
+                <span class="lock-swatch" id="swatch-normal" aria-hidden="true"></span>
+                <span id="lock-text-normal">Idle</span>
+              </span>
+            </div>
           </div>
           <div class="metrics">
             <div class="metric">
               <span class="metric-label">In-flight writes</span>
-              <span class="metric-value" id="inflight-normal">0</span>
+              <span class="metric-value" id="inflight-writes-normal">0</span>
             </div>
             <div class="metric">
-              <span class="metric-label">Completed during build</span>
-              <span class="metric-value" id="completed-normal">0</span>
+              <span class="metric-label">Writes done</span>
+              <span class="metric-value" id="completed-writes-normal">0</span>
             </div>
             <div class="metric">
-              <span class="metric-label">Migration</span>
-              <span class="metric-value" id="progress-normal">0%</span>
+              <span class="metric-label">In-flight reads</span>
+              <span class="metric-value" id="inflight-reads-normal">0</span>
+            </div>
+            <div class="metric">
+              <span class="metric-label">Reads done</span>
+              <span class="metric-value" id="completed-reads-normal">0</span>
             </div>
           </div>
           <div class="canvas-wrap">
@@ -45,24 +66,31 @@
 
         <section class="panel" id="panel-concurrent" aria-label="CREATE INDEX CONCURRENTLY replay">
           <div class="panel-head">
-            <h2 class="sql-title">CREATE INDEX CONCURRENTLY</h2>
-            <span class="lock-readout" id="lock-concurrent">
-              <span class="lock-swatch" id="swatch-concurrent" aria-hidden="true"></span>
-              <span id="lock-text-concurrent">Idle</span>
-            </span>
+            <h2 class="sql-title" id="title-concurrent">CREATE INDEX CONCURRENTLY</h2>
+            <div class="panel-head-meta">
+              <span class="head-progress" id="progress-concurrent" aria-label="Migration progress">0%</span>
+              <span class="lock-readout" id="lock-concurrent">
+                <span class="lock-swatch" id="swatch-concurrent" aria-hidden="true"></span>
+                <span id="lock-text-concurrent">Idle</span>
+              </span>
+            </div>
           </div>
           <div class="metrics">
             <div class="metric">
               <span class="metric-label">In-flight writes</span>
-              <span class="metric-value" id="inflight-concurrent">0</span>
+              <span class="metric-value" id="inflight-writes-concurrent">0</span>
             </div>
             <div class="metric">
-              <span class="metric-label">Completed during build</span>
-              <span class="metric-value" id="completed-concurrent">0</span>
+              <span class="metric-label">Writes done</span>
+              <span class="metric-value" id="completed-writes-concurrent">0</span>
             </div>
             <div class="metric">
-              <span class="metric-label">Migration</span>
-              <span class="metric-value" id="progress-concurrent">0%</span>
+              <span class="metric-label">In-flight reads</span>
+              <span class="metric-value" id="inflight-reads-concurrent">0</span>
+            </div>
+            <div class="metric">
+              <span class="metric-label">Reads done</span>
+              <span class="metric-value" id="completed-reads-concurrent">0</span>
             </div>
           </div>
           <div class="canvas-wrap">
@@ -90,46 +118,21 @@
             max="7"
             step="0.01"
             value="0"
-            aria-label="Timeline position in seconds relative to index build start"
+            aria-label="Timeline position in seconds relative to migration start"
           />
           <div class="scrub-ticks" aria-hidden="true">
-            <span>-2s</span>
-            <span>0s build start</span>
+            <span id="tick-start">-2s</span>
+            <span id="tick-zero">0s build start</span>
             <span id="tick-normal-end">+3.6s</span>
             <span id="tick-concurrent-end">+4.4s</span>
-            <span>+7s</span>
+            <span id="tick-end">+7s</span>
           </div>
         </div>
       </section>
 
-      <footer class="summary" aria-label="Measured benchmark summary from REPORT.md">
-        <dl class="summary-list">
-          <div class="summary-item">
-            <dt>Dataset</dt>
-            <dd>3M orders</dd>
-          </div>
-          <div class="summary-item">
-            <dt>Write rate</dt>
-            <dd>80 writes/sec</dd>
-          </div>
-          <div class="summary-item">
-            <dt>Queue peak</dt>
-            <dd id="stat-peak">peak 289 vs 3 in flight</dd>
-          </div>
-          <div class="summary-item">
-            <dt>Latency</dt>
-            <dd id="stat-p95">write p95 3,438 ms vs 19 ms</dd>
-          </div>
-          <div class="summary-item">
-            <dt>Duration</dt>
-            <dd id="stat-build">build 3.60 s vs 4.47 s</dd>
-          </div>
-        </dl>
-        <p class="footnote">
-          Replay uses measured runs 1 and 2 from results/validation-3m.json.
-          Summary figures above are medians across two runs per mode from REPORT.md.
-          Waiting sessions are capped by the 50-connection write pool; in-flight counts include the application queue.
-        </p>
+      <footer class="summary" aria-label="Measured benchmark summary">
+        <dl class="summary-list" id="summary-list"></dl>
+        <p class="footnote" id="footnote"></p>
       </footer>
     </div>
     <script type="module" src="/src/main.ts"></script>

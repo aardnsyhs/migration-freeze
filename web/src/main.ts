@@ -1,17 +1,41 @@
 import "./styles.css";
 import { renderPanel } from "./renderer";
-import type { PanelSnapshot, TraceBundle } from "./types";
+import type { PanelSnapshot, ScenarioName, TraceBundle } from "./types";
 
-const WINDOW_START = -2;
-const WINDOW_END = 7;
+const SCENARIO_COPY: Record<
+  ScenarioName,
+  {
+    normalTitle: string;
+    concurrentTitle: string;
+    freezeFrameS: number;
+    tracePath: string;
+  }
+> = {
+  index: {
+    normalTitle: "CREATE INDEX",
+    concurrentTitle: "CREATE INDEX CONCURRENTLY",
+    freezeFrameS: 3.2,
+    tracePath: "./trace-index.json",
+  },
+  "not-null": {
+    normalTitle: "SET NOT NULL (direct)",
+    concurrentTitle: "CHECK + VALIDATE (safe sequence)",
+    freezeFrameS: 0.35,
+    tracePath: "./trace-not-null.json",
+  },
+};
 
 interface PanelEls {
+  panel: HTMLElement;
+  title: HTMLElement;
   canvas: HTMLCanvasElement;
   lockWrap: HTMLElement;
   lockSwatch: HTMLElement;
   lockText: HTMLElement;
-  inflight: HTMLElement;
-  completed: HTMLElement;
+  inflightWrites: HTMLElement;
+  completedWrites: HTMLElement;
+  inflightReads: HTMLElement;
+  completedReads: HTMLElement;
   progress: HTMLElement;
 }
 
@@ -23,20 +47,39 @@ function getEl<T extends HTMLElement>(id: string): T {
 
 function getPanelEls(prefix: "normal" | "concurrent"): PanelEls {
   return {
+    panel: getEl(`panel-${prefix}`),
+    title: getEl(`title-${prefix}`),
     canvas: getEl<HTMLCanvasElement>(`canvas-${prefix}`),
     lockWrap: getEl(`lock-${prefix}`),
     lockSwatch: getEl(`swatch-${prefix}`),
     lockText: getEl(`lock-text-${prefix}`),
-    inflight: getEl(`inflight-${prefix}`),
-    completed: getEl(`completed-${prefix}`),
+    inflightWrites: getEl(`inflight-writes-${prefix}`),
+    completedWrites: getEl(`completed-writes-${prefix}`),
+    inflightReads: getEl(`inflight-reads-${prefix}`),
+    completedReads: getEl(`completed-reads-${prefix}`),
     progress: getEl(`progress-${prefix}`),
   };
 }
 
-function updatePanelUI(els: PanelEls, snap: PanelSnapshot): void {
-  els.inflight.textContent = String(snap.inflightWrites);
-  els.inflight.classList.toggle("is-blocked", snap.lockState === "blocked" && snap.inflightWrites > 10);
-  els.completed.textContent = String(snap.completedWrites);
+function updatePanelUI(
+  els: PanelEls,
+  snap: PanelSnapshot,
+  freezeReads: boolean
+): void {
+  els.inflightWrites.textContent = String(snap.inflightWrites);
+  els.inflightWrites.classList.toggle(
+    "is-blocked",
+    snap.lockState === "blocked" && snap.inflightWrites > 10
+  );
+  els.completedWrites.textContent = String(snap.completedWrites);
+
+  els.inflightReads.textContent = String(snap.inflightReads);
+  els.inflightReads.classList.toggle(
+    "is-blocked",
+    freezeReads && snap.lockState === "blocked" && snap.inflightReads > 3
+  );
+  els.completedReads.textContent = String(snap.completedReads);
+
   els.progress.textContent = `${Math.round(snap.progress * 100)}%`;
 
   els.lockText.textContent = snap.lockLabel;
@@ -52,24 +95,127 @@ function formatTime(t: number): string {
 }
 
 function formatMs(ms: number): string {
-  return `${Math.round(ms).toLocaleString("en-US")} ms`;
+  const digits = ms < 10 ? 1 : 0;
+  return `${ms.toLocaleString("en-US", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  })} ms`;
 }
 
-function applyMetadata(trace: TraceBundle): void {
+function formatTickDuration(s: number): string {
+  return `+${s.toFixed(s < 1 ? 2 : 1)}s`;
+}
+
+function readInitialScenario(): ScenarioName {
+  const param = new URLSearchParams(window.location.search).get("scenario");
+  return param === "not-null" ? "not-null" : "index";
+}
+
+function setSummaryItems(items: Array<[string, string]>): void {
+  const list = getEl("summary-list");
+  list.replaceChildren(
+    ...items.map(([label, value]) => {
+      const wrap = document.createElement("div");
+      wrap.className = "summary-item";
+      const dt = document.createElement("dt");
+      dt.textContent = label;
+      const dd = document.createElement("dd");
+      dd.textContent = value;
+      wrap.append(dt, dd);
+      return wrap;
+    })
+  );
+}
+
+function applyMetadata(
+  scenario: ScenarioName,
+  trace: TraceBundle,
+  normalEls: PanelEls,
+  concurrentEls: PanelEls,
+  scrub: HTMLInputElement
+): void {
+  const copy = SCENARIO_COPY[scenario];
   const rowsM = (trace.meta.rows / 1_000_000).toFixed(0);
-  getEl("subtitle").textContent = `${rowsM}M orders, ${trace.meta.writeRate} writes/sec`;
+  const { normal, concurrent } = trace.medians;
+
+  getEl("subtitle").textContent =
+    scenario === "not-null"
+      ? `${rowsM}M orders, ${trace.meta.writeRate} writes/sec, ${trace.meta.readRate} reads/sec`
+      : `${rowsM}M orders, ${trace.meta.writeRate} writes/sec`;
+
   getEl("source-note").textContent =
-    `PostgreSQL ${trace.meta.postgresVersion}, local VM measurement.`;
+    scenario === "not-null"
+      ? `PostgreSQL ${trace.meta.postgresVersion}, Docker measurement on a laptop.`
+      : `PostgreSQL ${trace.meta.postgresVersion}, local VM measurement.`;
 
-  getEl("tick-normal-end").textContent = `+${trace.normal.durationS.toFixed(1)}s`;
-  getEl("tick-concurrent-end").textContent = `+${trace.concurrent.durationS.toFixed(1)}s`;
+  normalEls.title.textContent = copy.normalTitle;
+  concurrentEls.title.textContent = copy.concurrentTitle;
+  normalEls.panel.setAttribute("aria-label", `${copy.normalTitle} replay`);
+  concurrentEls.panel.setAttribute("aria-label", `${copy.concurrentTitle} replay`);
+  normalEls.canvas.setAttribute(
+    "aria-label",
+    `Write and read request flow during ${copy.normalTitle}`
+  );
+  concurrentEls.canvas.setAttribute(
+    "aria-label",
+    `Write and read request flow during ${copy.concurrentTitle}`
+  );
 
-  getEl("stat-peak").textContent =
-    `peak ${trace.medians.normal.peakInflightWrites} vs ${trace.medians.concurrent.peakInflightWrites} in flight`;
-  getEl("stat-p95").textContent =
-    `write p95 ${formatMs(trace.medians.normal.writeP95Ms)} vs ${formatMs(trace.medians.concurrent.writeP95Ms)}`;
-  getEl("stat-build").textContent =
-    `build ${trace.medians.normal.durationS.toFixed(2)} s vs ${trace.medians.concurrent.durationS.toFixed(2)} s`;
+  scrub.min = String(trace.meta.windowStartS);
+  scrub.max = String(trace.meta.windowEndS);
+  getEl("tick-start").textContent = `${trace.meta.windowStartS}s`;
+  getEl("tick-zero").textContent = scenario === "not-null" ? "0s start" : "0s build start";
+  getEl("tick-normal-end").textContent = formatTickDuration(trace.normal.durationS);
+  getEl("tick-concurrent-end").textContent = formatTickDuration(trace.concurrent.durationS);
+  getEl("tick-end").textContent = `+${trace.meta.windowEndS}s`;
+
+  if (scenario === "not-null") {
+    setSummaryItems([
+      ["Dataset", `${rowsM}M orders`],
+      ["Traffic", `${trace.meta.writeRate} writes/sec, ${trace.meta.readRate} reads/sec`],
+      [
+        "Read latency",
+        `read p95 ${formatMs(normal.readP95Ms)} vs ${formatMs(concurrent.readP95Ms)}`,
+      ],
+      [
+        "Reads completed",
+        `${normal.readsCompleted}/${normal.readsScheduled} vs ${concurrent.readsCompleted}/${concurrent.readsScheduled}`,
+      ],
+      [
+        "Write latency",
+        `write p95 ${formatMs(normal.writeP95Ms)} vs ${formatMs(concurrent.writeP95Ms)}`,
+      ],
+      [
+        "Duration",
+        `run ${normal.durationS.toFixed(2)} s vs ${concurrent.durationS.toFixed(2)} s`,
+      ],
+    ]);
+    getEl("footnote").textContent =
+      "Replay uses measured runs 1 and 2 from results/validation-not-null-3m.json. " +
+      "Summary figures above are medians across two runs per mode. " +
+      `Caveat: baseline write p95 was elevated in both modes (${formatMs(normal.baselineWriteP95Ms)} normal, ${formatMs(concurrent.baselineWriteP95Ms)} safe) while baseline reads stayed normal (${formatMs(normal.baselineReadP95Ms)} vs ${formatMs(concurrent.baselineReadP95Ms)}).`;
+  } else {
+    setSummaryItems([
+      ["Dataset", `${rowsM}M orders`],
+      ["Write rate", `${trace.meta.writeRate} writes/sec`],
+      [
+        "Queue peak",
+        `peak ${normal.peakInflightWrites} vs ${concurrent.peakInflightWrites} in flight`,
+      ],
+      [
+        "Latency",
+        `write p95 ${formatMs(normal.writeP95Ms)} vs ${formatMs(concurrent.writeP95Ms)}`,
+      ],
+      [
+        "Duration",
+        `build ${normal.durationS.toFixed(2)} s vs ${concurrent.durationS.toFixed(2)} s`,
+      ],
+    ]);
+    getEl("footnote").textContent =
+      "Replay uses measured runs 1 and 2 from results/validation-3m.json. " +
+      "Summary figures above are medians across two runs per mode from REPORT.md. " +
+      "Waiting sessions are capped by the 50-connection write pool; in-flight counts include the application queue.";
+  }
 }
 
 async function init(): Promise<void> {
@@ -79,29 +225,30 @@ async function init(): Promise<void> {
   const btnRestart = getEl<HTMLButtonElement>("btn-restart");
   const scrub = getEl<HTMLInputElement>("scrub");
   const timeReadout = getEl<HTMLOutputElement>("time-readout");
-  const speedButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".btn-speed"));
-
-  let trace: TraceBundle;
-  try {
-    const res = await fetch("./trace.json");
-    if (!res.ok) throw new Error(`HTTP ${res.status} loading trace.json`);
-    trace = (await res.json()) as TraceBundle;
-  } catch (err) {
-    const stage = document.querySelector(".stage");
-    if (stage) {
-      stage.innerHTML = `<div class="error-state">Failed to load trace data: ${String(err)}</div>`;
-    }
-    return;
-  }
-
-  applyMetadata(trace);
+  const speedButtons = Array.from(
+    document.querySelectorAll<HTMLButtonElement>(".btn-speed")
+  );
+  const scenarioButtons = Array.from(
+    document.querySelectorAll<HTMLButtonElement>(".btn-scenario")
+  );
 
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  // When reduced motion is requested, open paused on a freeze frame where the queue contrast is immediately visible.
-  let currentTime = reducedMotion ? 3.2 : WINDOW_START;
-  let playing = !reducedMotion;
+  const cache = new Map<ScenarioName, TraceBundle>();
+
+  let scenario: ScenarioName = readInitialScenario();
+  let trace: TraceBundle | null = null;
+  let currentTime = 0;
+  let playing = false;
   let speed = 1;
   let lastFrameMs = performance.now();
+
+  const syncScenarioButtons = (): void => {
+    for (const btn of scenarioButtons) {
+      const active = btn.dataset.scenario === scenario;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    }
+  };
 
   const syncControls = (): void => {
     btnPlay.textContent = playing ? "Pause" : "Play";
@@ -111,21 +258,65 @@ async function init(): Promise<void> {
   };
 
   const draw = (): void => {
-    const normalSnap = renderPanel(normalEls.canvas, trace.normal, currentTime);
-    const concurrentSnap = renderPanel(concurrentEls.canvas, trace.concurrent, currentTime);
-    updatePanelUI(normalEls, normalSnap);
-    updatePanelUI(concurrentEls, concurrentSnap);
+    if (!trace) return;
+    const normalSnap = renderPanel(normalEls.canvas, trace.normal, scenario, currentTime);
+    const concurrentSnap = renderPanel(
+      concurrentEls.canvas,
+      trace.concurrent,
+      scenario,
+      currentTime
+    );
+    updatePanelUI(normalEls, normalSnap, scenario === "not-null");
+    updatePanelUI(concurrentEls, concurrentSnap, false);
     syncControls();
+  };
+
+  const loadScenario = async (next: ScenarioName, updateUrl: boolean): Promise<void> => {
+    scenario = next;
+    syncScenarioButtons();
+    if (updateUrl) {
+      const url = new URL(window.location.href);
+      url.searchParams.set("scenario", next);
+      window.history.replaceState({}, "", url);
+    }
+
+    try {
+      let bundle = cache.get(next);
+      if (!bundle) {
+        const res = await fetch(SCENARIO_COPY[next].tracePath);
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status} loading ${SCENARIO_COPY[next].tracePath}`);
+        }
+        bundle = (await res.json()) as TraceBundle;
+        cache.set(next, bundle);
+      }
+      if (scenario !== next) return;
+      trace = bundle;
+      applyMetadata(next, bundle, normalEls, concurrentEls, scrub);
+      currentTime = reducedMotion
+        ? SCENARIO_COPY[next].freezeFrameS
+        : bundle.meta.windowStartS;
+      playing = !reducedMotion;
+      lastFrameMs = performance.now();
+      draw();
+    } catch (err) {
+      trace = null;
+      playing = false;
+      const stage = document.querySelector(".stage");
+      if (stage) {
+        stage.innerHTML = `<div class="error-state">Failed to load trace data: ${String(err)}</div>`;
+      }
+    }
   };
 
   const tick = (nowMs: number): void => {
     const dt = Math.min(0.1, (nowMs - lastFrameMs) / 1000);
     lastFrameMs = nowMs;
 
-    if (playing) {
+    if (playing && trace) {
       currentTime += dt * speed;
-      if (currentTime >= WINDOW_END) {
-        currentTime = WINDOW_END;
+      if (currentTime >= trace.meta.windowEndS) {
+        currentTime = trace.meta.windowEndS;
         playing = false;
       }
       draw();
@@ -134,8 +325,9 @@ async function init(): Promise<void> {
   };
 
   btnPlay.addEventListener("click", () => {
-    if (!playing && currentTime >= WINDOW_END) {
-      currentTime = WINDOW_START;
+    if (!trace) return;
+    if (!playing && currentTime >= trace.meta.windowEndS) {
+      currentTime = trace.meta.windowStartS;
     }
     playing = !playing;
     lastFrameMs = performance.now();
@@ -143,13 +335,15 @@ async function init(): Promise<void> {
   });
 
   btnRestart.addEventListener("click", () => {
-    currentTime = WINDOW_START;
+    if (!trace) return;
+    currentTime = trace.meta.windowStartS;
     playing = !reducedMotion;
     lastFrameMs = performance.now();
     draw();
   });
 
   scrub.addEventListener("input", () => {
+    if (!trace) return;
     playing = false;
     currentTime = Number(scrub.value);
     draw();
@@ -166,9 +360,18 @@ async function init(): Promise<void> {
     });
   }
 
+  for (const btn of scenarioButtons) {
+    btn.addEventListener("click", () => {
+      const next = btn.dataset.scenario === "not-null" ? "not-null" : "index";
+      if (next !== scenario) {
+        void loadScenario(next, true);
+      }
+    });
+  }
+
   window.addEventListener("resize", draw);
 
-  draw();
+  await loadScenario(scenario, false);
   requestAnimationFrame(tick);
 }
 

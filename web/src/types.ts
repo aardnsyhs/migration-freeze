@@ -1,3 +1,5 @@
+export type ScenarioName = "index" | "not-null";
+
 // [kind (0=write, 1=read), scheduled_s, ended_s] relative to migration_start_s.
 export type RequestTuple = [0 | 1, number, number];
 
@@ -8,7 +10,7 @@ export interface RunTrace {
   run: number;
   mode: "normal" | "concurrent";
   durationS: number;
-  indexSize: string;
+  indexSize: string | null;
   write: {
     scheduledDuringMigration: number;
     completedDuringMigration: number;
@@ -19,6 +21,7 @@ export interface RunTrace {
   read: {
     scheduledDuringMigration: number;
     completedDuringMigration: number;
+    baselineP95Ms: number;
     p95Ms: number;
     peakInflight: number;
   };
@@ -27,8 +30,23 @@ export interface RunTrace {
   locks: LockTuple[];
 }
 
+export interface ModeMedians {
+  durationS: number;
+  writeP95Ms: number;
+  peakInflightWrites: number;
+  readP95Ms: number;
+  peakInflightReads: number;
+  writesCompleted: number;
+  writesScheduled: number;
+  readsCompleted: number;
+  readsScheduled: number;
+  baselineWriteP95Ms: number;
+  baselineReadP95Ms: number;
+}
+
 export interface TraceBundle {
   meta: {
+    scenario: ScenarioName;
     postgresVersion: string;
     rows: number;
     tableSize: string;
@@ -39,18 +57,8 @@ export interface TraceBundle {
     windowEndS: number;
   };
   medians: {
-    normal: {
-      durationS: number;
-      writeP95Ms: number;
-      peakInflightWrites: number;
-      readP95Ms: number;
-    };
-    concurrent: {
-      durationS: number;
-      writeP95Ms: number;
-      peakInflightWrites: number;
-      readP95Ms: number;
-    };
+    normal: ModeMedians;
+    concurrent: ModeMedians;
   };
   normal: RunTrace;
   concurrent: RunTrace;
@@ -59,6 +67,8 @@ export interface TraceBundle {
 export interface PanelSnapshot {
   inflightWrites: number;
   completedWrites: number;
+  inflightReads: number;
+  completedReads: number;
   waitingSessions: number;
   progress: number;
   lockLabel: string;
