@@ -199,8 +199,8 @@ function applyMetadata(
 
   getEl("source-note").textContent =
     scenario === "not-null"
-      ? `PostgreSQL ${trace.meta.postgresVersion.split(" ")[0]}, Docker on a laptop`
-      : `PostgreSQL ${trace.meta.postgresVersion}, local VM`;
+      ? `PostgreSQL ${trace.meta.postgresVersion.split(" ")[0]}, Docker measurement on a laptop`
+      : `PostgreSQL ${trace.meta.postgresVersion}, local VM measurement`;
 
   normalEls.title.textContent = copy.normalTitle;
   concurrentEls.title.textContent = copy.concurrentTitle;
@@ -234,6 +234,12 @@ function applyMetadata(
     max,
     formatTickDuration(trace.concurrent.durationS)
   );
+  // When the two end markers nearly coincide (not-null: 0.29s vs 0.40s),
+  // fan their labels apart so they stay readable.
+  const markersClose =
+    Math.abs(trace.normal.durationS - trace.concurrent.durationS) / (max - min) < 0.08;
+  getEl("marker-concurrent").classList.toggle("label-left", markersClose);
+  getEl("marker-normal").classList.toggle("label-right", markersClose);
 
   if (scenario === "not-null") {
     setVerdictStats([

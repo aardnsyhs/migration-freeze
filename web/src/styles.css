@@ -689,3 +689,6 @@ input[type="range"]::-moz-range-thumb {
     font-size: 1rem;
   }
 }
+
+.marker.label-left > span { transform: translateX(-55%); }
+.marker.label-right > span { transform: translateX(55%); }
