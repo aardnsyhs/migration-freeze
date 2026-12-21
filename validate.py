@@ -17,7 +17,6 @@ import time
 from pathlib import Path
 
 import asyncpg
-import pgserver
 
 ROOT = Path(__file__).resolve().parent
 
@@ -255,12 +254,19 @@ async def main():
     parser.add_argument("--tail-sec", type=float, default=2)
     parser.add_argument("--sequence", default="normal,concurrent,concurrent,normal")
     parser.add_argument("--out", default=str(ROOT / "results" / "validation.json"))
+    parser.add_argument("--dsn", default=os.environ.get("DATABASE_URL"))
     parser.add_argument("--pgdata", default="/var/tmp/migration-freeze/pgdata")
     args = parser.parse_args()
 
-    Path(args.pgdata).parent.mkdir(parents=True, exist_ok=True)
-    server = pgserver.get_server(args.pgdata, cleanup_mode="stop")
-    dsn = server.get_uri()
+    server = None
+    if args.dsn:
+        dsn = args.dsn
+    else:
+        import pgserver
+
+        Path(args.pgdata).parent.mkdir(parents=True, exist_ok=True)
+        server = pgserver.get_server(args.pgdata, cleanup_mode="stop")
+        dsn = server.get_uri()
     print(f"postgres up: {dsn.split('@')[-1]}")
     try:
         seed_info = await seed(dsn, args.rows)
@@ -272,7 +278,8 @@ async def main():
             runs.append(await run_scenario(dsn, mode.strip(), args, i))
             await asyncio.sleep(2)
     finally:
-        server.cleanup()
+        if server is not None:
+            server.cleanup()
 
     medians = {}
     for mode in ("normal", "concurrent"):

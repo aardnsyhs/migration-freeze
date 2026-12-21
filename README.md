@@ -6,7 +6,25 @@ builds an index on a production-sized `orders` table, with and without
 
 See `REPORT.md` for method, results, and caveats.
 
-## Reproduce
+## Reproduce with Docker
+
+```bash
+docker compose up -d --wait
+python3 -m venv .venv
+.venv/bin/pip install asyncpg
+.venv/bin/python validate.py --rows 1000000 --write-rate 80 --read-rate 40 \
+  --sequence normal,concurrent \
+  --dsn postgresql://migration_freeze:migration_freeze@127.0.0.1:54329/migration_freeze \
+  --out /tmp/docker-1m.json
+docker compose down -v
+```
+
+`validate.py` also reads `DATABASE_URL` when `--dsn` is omitted. Absolute
+numbers vary by hardware and storage.
+
+## Fallback: embedded PostgreSQL
+
+If Docker is unavailable, omit `--dsn` and `DATABASE_URL` to use `pgserver`:
 
 ```bash
 python3 -m venv .venv
@@ -17,11 +35,6 @@ python3 -m venv .venv
 python3 make_chart.py
 ```
 
-Notes:
-
-- The embedded PostgreSQL data directory defaults to
-  `/var/tmp/migration-freeze/pgdata` because `/tmp` in the validation VM is
-  a 512 MB tmpfs. Override with `--pgdata`.
-- On a normal machine, Docker PostgreSQL is the intended reproduction
-  path for the public version; the embedded server is a validation
-  shortcut.
+The embedded data directory defaults to `/var/tmp/migration-freeze/pgdata`
+because `/tmp` in the validation VM is a 512 MB tmpfs. Override with
+`--pgdata`.
