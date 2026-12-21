@@ -29,7 +29,13 @@ def pct(values, q):
     return values[idx]
 
 
-def peak_inflight(records, kind):
+def peak_inflight(records, kind, window_start, window_end):
+    """Peak in-flight requests of one kind inside the migration window.
+
+    Requests scheduled before the window but still running at its start
+    count toward the opening level. Baseline or tail congestion outside
+    the window must not inflate the migration peak.
+    """
     events = []
     for r in records:
         if r["kind"] != kind:
@@ -38,9 +44,15 @@ def peak_inflight(records, kind):
         events.append((r["ended"], -1))
     events.sort(key=lambda e: (e[0], e[1]))
     cur = peak = 0
-    for _, delta in events:
-        cur += delta
-        peak = max(peak, cur)
+    for t, delta in events:
+        if t < window_start:
+            cur += delta
+            peak = cur
+        elif t <= window_end:
+            cur += delta
+            peak = max(peak, cur)
+        else:
+            break
     return peak
 
 
@@ -60,7 +72,9 @@ def summarize(records, mig_start, mig_end, kind):
         "p95_ms": pct(lat, 95),
         "p99_ms": pct(lat, 99),
         "max_ms": max(lat) if lat else None,
-        "peak_inflight": peak_inflight(records, kind),
+        "peak_inflight": peak_inflight(
+            records, kind, mig_start,
+            max([mig_end] + [r["ended"] for r in during])),
         "errors": sum(1 for r in during if r["error"]),
     }
 

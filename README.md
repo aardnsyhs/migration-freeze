@@ -13,7 +13,7 @@ docker compose up -d --wait
 python3 -m venv .venv
 .venv/bin/pip install asyncpg
 .venv/bin/python validate.py --rows 1000000 --write-rate 80 --read-rate 40 \
-  --sequence normal,concurrent \
+  --sequence normal,concurrent,concurrent,normal \
   --dsn postgresql://migration_freeze:migration_freeze@127.0.0.1:54329/migration_freeze \
   --out /tmp/docker-1m.json
 docker compose down -v
