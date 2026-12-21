@@ -1,0 +1,15 @@
+{
+  "name": "migration-freeze-replay",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "extract": "node scripts/extract-trace.mjs",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.0",
+    "vite": "^6.3.0"
+  }
+}

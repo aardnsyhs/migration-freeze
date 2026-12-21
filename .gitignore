@@ -2,3 +2,5 @@
 .pgdata/
 __pycache__/
 results/smoke.json
+web/node_modules/
+web/dist/

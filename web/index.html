@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Migration Freeze Replay</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="masthead">
+        <div class="masthead-title">
+          <h1>Migration Freeze</h1>
+          <p class="masthead-sub" id="subtitle">3M orders, 80 writes/sec</p>
+        </div>
+        <p class="source-note" id="source-note">PostgreSQL 16.2, local VM measurement.</p>
+      </header>
+
+      <main class="stage" aria-label="Side-by-side migration replay">
+        <section class="panel" id="panel-normal" aria-label="CREATE INDEX replay">
+          <div class="panel-head">
+            <h2 class="sql-title">CREATE INDEX</h2>
+            <span class="lock-readout" id="lock-normal">
+              <span class="lock-swatch" id="swatch-normal" aria-hidden="true"></span>
+              <span id="lock-text-normal">Idle</span>
+            </span>
+          </div>
+          <div class="metrics">
+            <div class="metric">
+              <span class="metric-label">In-flight writes</span>
+              <span class="metric-value" id="inflight-normal">0</span>
+            </div>
+            <div class="metric">
+              <span class="metric-label">Completed writes</span>
+              <span class="metric-value" id="completed-normal">0</span>
+            </div>
+            <div class="metric">
+              <span class="metric-label">Migration</span>
+              <span class="metric-value" id="progress-normal">0%</span>
+            </div>
+          </div>
+          <div class="canvas-wrap">
+            <canvas id="canvas-normal" aria-label="Write and read request flow during CREATE INDEX"></canvas>
+          </div>
+        </section>
+
+        <section class="panel" id="panel-concurrent" aria-label="CREATE INDEX CONCURRENTLY replay">
+          <div class="panel-head">
+            <h2 class="sql-title">CREATE INDEX CONCURRENTLY</h2>
+            <span class="lock-readout" id="lock-concurrent">
+              <span class="lock-swatch" id="swatch-concurrent" aria-hidden="true"></span>
+              <span id="lock-text-concurrent">Idle</span>
+            </span>
+          </div>
+          <div class="metrics">
+            <div class="metric">
+              <span class="metric-label">In-flight writes</span>
+              <span class="metric-value" id="inflight-concurrent">0</span>
+            </div>
+            <div class="metric">
+              <span class="metric-label">Completed writes</span>
+              <span class="metric-value" id="completed-concurrent">0</span>
+            </div>
+            <div class="metric">
+              <span class="metric-label">Migration</span>
+              <span class="metric-value" id="progress-concurrent">0%</span>
+            </div>
+          </div>
+          <div class="canvas-wrap">
+            <canvas id="canvas-concurrent" aria-label="Write and read request flow during CREATE INDEX CONCURRENTLY"></canvas>
+          </div>
+        </section>
+      </main>
+
+      <section class="controls" aria-label="Playback controls">
+        <div class="control-buttons">
+          <button type="button" id="btn-play" class="btn btn-primary" aria-label="Play replay">Play</button>
+          <button type="button" id="btn-restart" class="btn" aria-label="Restart replay">Restart</button>
+          <div class="speed-group" role="group" aria-label="Playback speed">
+            <button type="button" class="btn btn-speed" data-speed="0.5" aria-pressed="false">0.5x</button>
+            <button type="button" class="btn btn-speed is-active" data-speed="1" aria-pressed="true">1x</button>
+            <button type="button" class="btn btn-speed" data-speed="2" aria-pressed="false">2x</button>
+          </div>
+          <output class="time-readout" id="time-readout" for="scrub">0.00 s</output>
+        </div>
+        <div class="scrub-wrap">
+          <input
+            type="range"
+            id="scrub"
+            min="-2"
+            max="7"
+            step="0.01"
+            value="0"
+            aria-label="Timeline position in seconds relative to index build start"
+          />
+          <div class="scrub-ticks" aria-hidden="true">
+            <span>-2s</span>
+            <span>0s build start</span>
+            <span id="tick-normal-end">+3.6s</span>
+            <span id="tick-concurrent-end">+4.4s</span>
+            <span>+7s</span>
+          </div>
+        </div>
+      </section>
+
+      <footer class="summary" aria-label="Measured benchmark summary from REPORT.md">
+        <dl class="summary-list">
+          <div class="summary-item">
+            <dt>Dataset</dt>
+            <dd>3M orders</dd>
+          </div>
+          <div class="summary-item">
+            <dt>Write rate</dt>
+            <dd>80 writes/sec</dd>
+          </div>
+          <div class="summary-item">
+            <dt>Queue peak</dt>
+            <dd id="stat-peak">peak 289 vs 3 in flight</dd>
+          </div>
+          <div class="summary-item">
+            <dt>Latency</dt>
+            <dd id="stat-p95">write p95 3,438 ms vs 19 ms</dd>
+          </div>
+          <div class="summary-item">
+            <dt>Duration</dt>
+            <dd id="stat-build">build 3.60 s vs 4.47 s</dd>
+          </div>
+        </dl>
+        <p class="footnote">
+          Replay uses measured runs 1 and 2 from results/validation-3m.json.
+          Summary figures above are medians across two runs per mode from REPORT.md.
+        </p>
+      </footer>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
