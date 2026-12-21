@@ -41,6 +41,10 @@ the lock modes, and the rest of the caveats.
 
 ## Watch the replay
 
+Live demo: https://migration-freeze.vercel.app
+
+Or run it locally:
+
 ```bash
 cd web
 npm ci
