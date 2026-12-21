@@ -263,6 +263,8 @@ export function renderPanel(
           ctx.fillRect(x, writeMidY + yOffset, dotSize, dotSize);
         }
       } else {
+        // Baseline completions must not drift past the gate during the freeze.
+        if (e < 0 && t >= 0) continue;
         const frac = (t - e) / EXIT_S;
         const x = gateX + 10 + frac * (exitX - (gateX + 10));
         const yOffset = ((i % 9) - 4) * 5;
@@ -303,6 +305,7 @@ export function renderPanel(
             ctx.fillRect(x, readMidY + yOffset, dotSize, dotSize);
           }
         } else {
+          if (e < 0 && t >= 0) continue;
           const frac = (t - e) / EXIT_S;
           const x = gateX + 10 + frac * (exitX - (gateX + 10));
           const yOffset = ((i % 3) - 1) * 5;

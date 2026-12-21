@@ -94,6 +94,11 @@ function formatTime(t: number): string {
   return `${sign}${t.toFixed(2)} s`;
 }
 
+function formatMedianCount(n: number): string {
+  // A median of two integer counts can land on .5; show the run range.
+  return Number.isInteger(n) ? String(n) : `${Math.floor(n)}-${Math.ceil(n)}`;
+}
+
 function formatMs(ms: number): string {
   const digits = ms < 10 ? 1 : 0;
   return `${ms.toLocaleString("en-US", {
@@ -145,7 +150,7 @@ function applyMetadata(
 
   getEl("source-note").textContent =
     scenario === "not-null"
-      ? `PostgreSQL ${trace.meta.postgresVersion}, Docker measurement on a laptop.`
+      ? `PostgreSQL ${trace.meta.postgresVersion.split(" ")[0]}, Docker measurement on a laptop.`
       : `PostgreSQL ${trace.meta.postgresVersion}, local VM measurement.`;
 
   normalEls.title.textContent = copy.normalTitle;
@@ -179,7 +184,7 @@ function applyMetadata(
       ],
       [
         "Reads completed",
-        `${normal.readsCompleted}/${normal.readsScheduled} vs ${concurrent.readsCompleted}/${concurrent.readsScheduled}`,
+        `${formatMedianCount(normal.readsCompleted)}/${formatMedianCount(normal.readsScheduled)} vs ${formatMedianCount(concurrent.readsCompleted)}/${formatMedianCount(concurrent.readsScheduled)}`,
       ],
       [
         "Write latency",
