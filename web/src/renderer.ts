@@ -355,6 +355,16 @@ export function renderPanel(
   const writeMidY = laneTop + writeLaneH * 0.55;
   const readMidY = readLaneTop + readLaneH * 0.62;
 
+  // Pick one deterministic representative write to follow: first write arriving at or after t=0.
+  let followIdx = -1;
+  for (let i = 0; i < run.requests.length; i++) {
+    if (run.requests[i][0] === 0 && run.requests[i][1] >= 0) {
+      followIdx = i;
+      break;
+    }
+  }
+  let followPos: { x: number; y: number; s: number; e: number; waiting: boolean } | null = null;
+
   // Count queued write/read totals first so density color ramps from tail to gate.
   let queuedWriteTotal = 0;
   let queuedReadTotal = 0;
@@ -409,18 +419,21 @@ export function renderPanel(
           queueIndex++;
           if (x >= spawnX - 4) {
             drawDot(x, y, rad, color);
+            if (i === followIdx) followPos = { x, y, s, e, waiting: true };
           }
         } else {
           const frac = waitDur > 0 ? (t - s) / waitDur : 0.5;
           const x = gateX - 10 + frac * 22;
           const yOffset = ((i % 5) - 2) * 7;
           drawDot(x, writeMidY + yOffset, rad, COLORS.pass);
+          if (i === followIdx) followPos = { x, y: writeMidY + yOffset, s, e, waiting: false };
         }
       } else {
         const frac = clamp((t - e) / EXIT_S, 0, 1);
         const x = gateX + 12 + frac * (exitX - (gateX + 12));
         const yOffset = ((i % 9) - 4) * 5;
         drawDot(x, writeMidY + yOffset, rad, COLORS.pass, 1 - frac * 0.85);
+        if (i === followIdx) followPos = { x, y: writeMidY + yOffset, s, e, waiting: false };
       }
     } else {
       if (s >= 0 && e <= t) completedReads++;
@@ -535,6 +548,63 @@ export function renderPanel(
     if (secondaryText) {
       ctx.fillStyle = COLORS.muted;
       ctx.fillText(secondaryText, textX + primaryW, textY);
+    }
+  }
+
+  // Followed order: outlined ring dot (distinct by shape) + live duration badge in lower-left.
+  if (followIdx >= 0) {
+    const [, fs, fe] = run.requests[followIdx];
+    if (t >= fs) {
+      const waitingNow = t < fe;
+      const totalDur = fe - fs;
+      const elapsedDur = t - fs;
+      const fmtDur = (d: number): string =>
+        d < 0.05 ? `${Math.max(1, Math.round(d * 1000))} ms` : `${d.toFixed(2)}s`;
+
+      const badgeText = waitingNow
+        ? compact
+          ? `order: ${elapsedDur.toFixed(2)}s wait`
+          : `this order: waiting ${elapsedDur.toFixed(2)}s`
+        : compact
+        ? `order: ${fmtDur(totalDur)}`
+        : `this order: done in ${fmtDur(totalDur)}`;
+
+      const badgeColor = waitingNow && run.mode === "normal" ? COLORS.ink : COLORS.pass;
+
+      if (followPos) {
+        ctx.save();
+        ctx.strokeStyle = COLORS.ink;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(followPos.x, followPos.y, baseRadius + 3.2, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.font = '11px "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
+      const bw = ctx.measureText(badgeText).width;
+      const bx = padX;
+      const by = writeLaneBottom - 20;
+
+      if (followPos) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(238, 240, 242, 0.5)";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(bx + bw + 5, by + 6);
+        ctx.lineTo(followPos.x, followPos.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.fillStyle = "rgba(16, 20, 24, 0.92)";
+      ctx.fillRect(bx - 3, by - 2, bw + 10, 16);
+      ctx.strokeStyle = waitingNow && run.mode === "normal" ? "rgba(238,240,242,0.45)" : COLORS.pass;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx - 3, by - 2, bw + 10, 16);
+      ctx.fillStyle = badgeColor;
+      ctx.fillText(badgeText, bx + 2, by);
     }
   }
 

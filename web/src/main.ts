@@ -37,6 +37,65 @@ const SCENARIO_COPY: Record<
   },
 };
 
+const GUIDE_STORAGE_KEY = "mf_guide_done";
+
+function guideBeats(scenario: ScenarioName): string[] {
+  if (scenario === "not-null") {
+    return [
+      "One dot is one shopper action moving left to right toward the store's order list.",
+      "The vertical door in each panel is the database change running while the shop stays open.",
+      "On the left (the usual way), the door slams shut: both new orders and people viewing orders get stuck.",
+      "On the right (the careful way), checking first keeps the door open so both keep moving.",
+    ];
+  }
+  return [
+    "One dot is one shopper order moving left to right toward the store's order list.",
+    "The vertical door in each panel is the database change running while the shop stays open.",
+    "On the left (the usual way), the door locks and new orders pile up in red while viewing still works.",
+    "On the right (the careful way), the door stays open so new orders keep finishing right away.",
+  ];
+}
+
+const DEV_INFO: Record<
+  ScenarioName,
+  {
+    normalLabel: string;
+    concurrentLabel: string;
+    normalSql: string;
+    concurrentSql: string;
+    locks: string;
+    caveats: string[];
+  }
+> = {
+  index: {
+    normalLabel: "CREATE INDEX (usual way)",
+    concurrentLabel: "CREATE INDEX CONCURRENTLY (careful way)",
+    normalSql: `CREATE INDEX idx_orders_customer_status_created\n  ON orders (customer_id, status, created_at DESC);`,
+    concurrentSql: `CREATE INDEX CONCURRENTLY idx_orders_customer_status_created\n  ON orders (customer_id, status, created_at DESC);`,
+    locks:
+      "Usual way holds ShareLock (blocks writes via RowExclusiveLock, allows reads via AccessShareLock). Careful way holds ShareUpdateExclusiveLock (allows both reads and writes).",
+    caveats: [
+      "CREATE INDEX CONCURRENTLY cannot run inside a transaction block (BEGIN ... COMMIT).",
+      "It waits for older transactions that could modify the table to finish.",
+      "If a CONCURRENTLY build fails, it can leave behind an INVALID index you must drop or rebuild.",
+      "It takes longer than a plain build (4.47 s vs 3.60 s median at 3M rows).",
+    ],
+  },
+  "not-null": {
+    normalLabel: "Direct SET NOT NULL (usual way)",
+    concurrentLabel: "CHECK NOT VALID + VALIDATE (careful way)",
+    normalSql: `ALTER TABLE orders\n  ALTER COLUMN coupon_code SET NOT NULL;`,
+    concurrentSql: `ALTER TABLE orders ADD CONSTRAINT orders_coupon_code_nn\n  CHECK (coupon_code IS NOT NULL) NOT VALID;\nALTER TABLE orders VALIDATE CONSTRAINT orders_coupon_code_nn;\nALTER TABLE orders ALTER COLUMN coupon_code SET NOT NULL;\nALTER TABLE orders DROP CONSTRAINT orders_coupon_code_nn;`,
+    locks:
+      "Direct SET NOT NULL holds AccessExclusiveLock during the scan (blocks both reads and writes). VALIDATE CONSTRAINT holds ShareUpdateExclusiveLock (allows reads and writes).",
+    caveats: [
+      "Because the NOT VALID check constraint is validated first, PostgreSQL already knows no NULLs exist, so the final SET NOT NULL skips the full table scan and finishes quickly.",
+      "New rows written between ADD CONSTRAINT and VALIDATE are checked immediately by the NOT VALID constraint.",
+      "In the Docker 3M-row benchmark, baseline write p95 was elevated in both modes (792 ms normal, 825 ms safe) while baseline reads stayed normal (6.7 ms vs 6.4 ms).",
+    ],
+  },
+};
+
 function storyCaption(scenario: ScenarioName, trace: TraceBundle, t: number): string {
   const normalEnd = trace.normal.durationS;
   const concurrentEnd = trace.concurrent.durationS;
@@ -52,7 +111,7 @@ function storyCaption(scenario: ScenarioName, trace: TraceBundle, t: number): st
     if (t < concurrentEnd) {
       return "The left change just finished and the stuck shoppers rush through; the careful side is still finishing with no freeze.";
     }
-    return "Both changes are done. Shoppers on the left waited through a full freeze; shoppers on the right never stopped.";
+    return `Both changes are done. Why the safe sequence finished first here (${trace.medians.concurrent.durationS.toFixed(2)}s vs ${trace.medians.normal.durationS.toFixed(2)}s median): it validated with a lighter lock and skipped a second full scan; exact times vary by hardware and cache.`;
   }
 
   if (t < normalEnd) {
@@ -61,7 +120,7 @@ function storyCaption(scenario: ScenarioName, trace: TraceBundle, t: number): st
   if (t < concurrentEnd) {
     return "The left side finished and the backlog of stuck orders drains out; the careful side takes a little longer to finish, without stopping checkout.";
   }
-  return "Both changes are done. The careful side took slightly longer overall, and avoided freezing checkout.";
+  return `Both changes are done. Why the careful way took longer (${trace.medians.concurrent.durationS.toFixed(2)}s vs ${trace.medians.normal.durationS.toFixed(2)}s median): it builds alongside live traffic, then swaps in, avoiding a checkout freeze.`;
 }
 
 interface PanelEls {
@@ -348,6 +407,13 @@ async function init(): Promise<void> {
     document.querySelectorAll<HTMLButtonElement>(".btn-scenario")
   );
   const statusBanner = getEl("status-banner");
+  const appEl = getEl("app");
+  const guideControls = getEl("guide-controls");
+  const guideStep = getEl("guide-step");
+  const guideBack = getEl<HTMLButtonElement>("guide-back");
+  const guideNext = getEl<HTMLButtonElement>("guide-next");
+  const guideSkip = getEl<HTMLButtonElement>("guide-skip");
+  const guideReplay = getEl<HTMLButtonElement>("guide-replay");
 
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const cache = new Map<ScenarioName, TraceBundle>();
@@ -358,6 +424,82 @@ async function init(): Promise<void> {
   let playing = false;
   let speed = 1;
   let lastFrameMs = performance.now();
+  let guideActive = false;
+  let guideBeat = 0;
+
+  const isGuideDone = (): boolean => {
+    try {
+      return window.sessionStorage.getItem(GUIDE_STORAGE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  };
+
+  const markGuideDone = (): void => {
+    try {
+      window.sessionStorage.setItem(GUIDE_STORAGE_KEY, "1");
+    } catch {
+      // sessionStorage may be blocked in strict privacy contexts.
+    }
+  };
+
+  const populateDevDrawer = (s: ScenarioName): void => {
+    const info = DEV_INFO[s];
+    getEl("dev-normal-label").textContent = info.normalLabel;
+    getEl("dev-concurrent-label").textContent = info.concurrentLabel;
+    getEl("dev-sql-normal").textContent = info.normalSql;
+    getEl("dev-sql-concurrent").textContent = info.concurrentSql;
+    getEl("dev-locks").textContent = info.locks;
+    const ul = getEl("dev-caveats");
+    ul.replaceChildren(
+      ...info.caveats.map((text) => {
+        const li = document.createElement("li");
+        li.textContent = text;
+        return li;
+      })
+    );
+  };
+
+  const syncGuideUI = (): void => {
+    const beats = guideBeats(scenario);
+    if (guideActive) {
+      appEl.dataset.guideBeat = String(guideBeat);
+      guideControls.hidden = false;
+      guideReplay.hidden = true;
+      guideStep.textContent = `${guideBeat + 1}/${beats.length}`;
+      guideBack.disabled = guideBeat === 0;
+      guideNext.textContent = guideBeat === beats.length - 1 ? "Done" : "Next";
+      getEl("story-caption").textContent = beats[guideBeat];
+    } else {
+      delete appEl.dataset.guideBeat;
+      guideControls.hidden = true;
+      guideReplay.hidden = false;
+    }
+  };
+
+  const finishGuide = (): void => {
+    guideActive = false;
+    markGuideDone();
+    syncGuideUI();
+    if (trace) {
+      currentTime = reducedMotion
+        ? SCENARIO_COPY[scenario].freezeFrameS
+        : trace.meta.windowStartS;
+      playing = !reducedMotion;
+      lastFrameMs = performance.now();
+      draw();
+    }
+  };
+
+  const startGuide = (): void => {
+    if (!trace) return;
+    guideActive = true;
+    guideBeat = 0;
+    playing = false;
+    currentTime = SCENARIO_COPY[scenario].freezeFrameS;
+    draw();
+    syncGuideUI();
+  };
 
   const setStatus = (message: string | null, isError = false): void => {
     if (!message) {
@@ -392,7 +534,9 @@ async function init(): Promise<void> {
 
   const draw = (): void => {
     if (!trace) return;
-    getEl("story-caption").textContent = storyCaption(scenario, trace, currentTime);
+    if (!guideActive) {
+      getEl("story-caption").textContent = storyCaption(scenario, trace, currentTime);
+    }
     const normalSnap = renderPanel(normalEls.canvas, trace.normal, scenario, currentTime);
     const concurrentSnap = renderPanel(
       concurrentEls.canvas,
@@ -429,12 +573,19 @@ async function init(): Promise<void> {
       setStatus(null);
       trace = bundle;
       applyMetadata(next, bundle, normalEls, concurrentEls, scrub);
-      currentTime = reducedMotion
-        ? SCENARIO_COPY[next].freezeFrameS
-        : bundle.meta.windowStartS;
-      playing = !reducedMotion;
-      lastFrameMs = performance.now();
-      draw();
+      populateDevDrawer(next);
+      if (!isGuideDone()) {
+        startGuide();
+      } else {
+        guideActive = false;
+        currentTime = reducedMotion
+          ? SCENARIO_COPY[next].freezeFrameS
+          : bundle.meta.windowStartS;
+        playing = !reducedMotion;
+        lastFrameMs = performance.now();
+        draw();
+        syncGuideUI();
+      }
     } catch (err) {
       if (scenario !== next) return;
       trace = null;
@@ -504,6 +655,50 @@ async function init(): Promise<void> {
       if (next !== scenario) {
         void loadScenario(next, true);
       }
+    });
+  }
+
+  guideBack.addEventListener("click", () => {
+    if (!guideActive || guideBeat === 0) return;
+    guideBeat -= 1;
+    syncGuideUI();
+  });
+
+  guideNext.addEventListener("click", () => {
+    if (!guideActive) return;
+    const beats = guideBeats(scenario);
+    if (guideBeat >= beats.length - 1) {
+      finishGuide();
+    } else {
+      guideBeat += 1;
+      syncGuideUI();
+    }
+  });
+
+  guideSkip.addEventListener("click", finishGuide);
+  guideReplay.addEventListener("click", startGuide);
+
+  document.addEventListener("keydown", (ev) => {
+    if (guideActive && ev.key === "Escape") {
+      finishGuide();
+    }
+  });
+
+  for (const btn of Array.from(document.querySelectorAll<HTMLButtonElement>(".copy-btn"))) {
+    btn.addEventListener("click", async () => {
+      const targetId = btn.dataset.copyTarget;
+      const codeEl = targetId ? document.getElementById(targetId) : null;
+      if (!codeEl) return;
+      const text = codeEl.textContent || "";
+      try {
+        await navigator.clipboard.writeText(text);
+        btn.textContent = "Copied";
+      } catch {
+        btn.textContent = "Copy failed";
+      }
+      window.setTimeout(() => {
+        btn.textContent = "Copy";
+      }, 1500);
     });
   }
 

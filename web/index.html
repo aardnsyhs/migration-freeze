@@ -55,7 +55,16 @@
         <dl class="verdict-stats" id="verdict-stats" aria-label="Median benchmark verdict"></dl>
       </section>
 
-      <p class="story-caption" id="story-caption" aria-live="polite"></p>
+      <div class="story-bar" id="story-bar">
+        <p class="story-caption" id="story-caption" aria-live="polite"></p>
+        <div class="guide-controls" id="guide-controls" hidden>
+          <span class="guide-step" id="guide-step">1/4</span>
+          <button type="button" class="guide-btn" id="guide-back">Back</button>
+          <button type="button" class="guide-btn guide-btn-primary" id="guide-next">Next</button>
+          <button type="button" class="guide-btn guide-btn-quiet" id="guide-skip">Skip</button>
+        </div>
+        <button type="button" class="guide-btn guide-btn-quiet" id="guide-replay" hidden>Replay guide</button>
+      </div>
       <div class="status-banner" id="status-banner" role="status" aria-live="polite" hidden></div>
 
       <main class="stage" aria-label="Side-by-side migration replay">
@@ -116,6 +125,10 @@
         </section>
       </main>
 
+      <p class="honesty-line" id="honesty-line">
+        1 dot = 1 order · both panels get the same traffic · 1x plays at real speed
+      </p>
+
       <section class="dock" aria-label="Playback controls">
         <div class="dock-controls">
           <button type="button" id="btn-play" class="dock-btn dock-btn-play" aria-label="Play replay">
@@ -163,6 +176,33 @@
           </div>
         </div>
       </section>
+
+      <details class="dev-drawer" id="dev-drawer">
+        <summary>For developers: the SQL and the caveats</summary>
+        <div class="dev-drawer-body">
+          <div class="sql-compare">
+            <div class="sql-block">
+              <div class="sql-block-head">
+                <span id="dev-normal-label">Usual way</span>
+                <button type="button" class="copy-btn" data-copy-target="dev-sql-normal">Copy</button>
+              </div>
+              <pre><code id="dev-sql-normal"></code></pre>
+            </div>
+            <div class="sql-block">
+              <div class="sql-block-head">
+                <span id="dev-concurrent-label">Careful way</span>
+                <button type="button" class="copy-btn" data-copy-target="dev-sql-concurrent">Copy</button>
+              </div>
+              <pre><code id="dev-sql-concurrent"></code></pre>
+            </div>
+          </div>
+          <div class="dev-notes">
+            <p id="dev-locks"></p>
+            <ul id="dev-caveats"></ul>
+            <p class="dev-timeout">Set <code>SET lock_timeout = '2s';</code> before running DDL in production so a blocked migration fails fast instead of piling up checkout traffic.</p>
+          </div>
+        </div>
+      </details>
 
       <footer class="summary" aria-label="Measured benchmark summary">
         <div class="summary-table-wrap">
