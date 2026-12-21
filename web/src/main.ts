@@ -428,6 +428,10 @@ async function init(): Promise<void> {
   let guideBeat = 0;
 
   const isGuideDone = (): boolean => {
+    // ?guide=off skips the guided read, for screenshots and shared links.
+    if (new URLSearchParams(window.location.search).get("guide") === "off") {
+      return true;
+    }
     try {
       return window.sessionStorage.getItem(GUIDE_STORAGE_KEY) === "1";
     } catch {
