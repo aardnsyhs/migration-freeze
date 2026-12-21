@@ -1,101 +1,115 @@
-# Migration Freeze validation
+# Migration Freeze Report
 
 Date: 2026-12-21
-Verdict: PASS. The effect is large, repeatable, and visible without explanation.
 
-## Question
+Two PostgreSQL lock-queue benchmarks run against a 3M-row `orders` table
+under open-loop traffic (80 writes/sec, 40 reads/sec):
 
-Does a plain `CREATE INDEX` on a production-sized `orders` table create a
-queue dramatic enough to carry a 30 to 45 second LinkedIn demo, compared
-with `CREATE INDEX CONCURRENTLY`?
+1. `CREATE INDEX` vs `CREATE INDEX CONCURRENTLY`
+2. `SET NOT NULL` (direct) vs `CHECK ... NOT VALID` + `VALIDATE CONSTRAINT` + `SET NOT NULL` + `DROP CONSTRAINT`
 
 ## Method
 
-- PostgreSQL 16.2, embedded local instance, 4 CPU VM, tmpfs storage.
 - `orders` seeded with synthetic rows: customer, status, total, timestamp,
-  and a 128 character note. Index target:
-  `(customer_id, status, created_at DESC)`.
-- Open-loop traffic throughout: 80 writes/sec (one-row INSERT) and
-  40 reads/sec (primary-key SELECT), starting 3 seconds before the index
-  build and continuing 2 seconds after it.
-- Separate read and write connection pools, so client pool starvation does
-  not hide the database lock effect. Write pool capped at 50 connections:
-  at most 50 sessions wait inside PostgreSQL, later arrivals queue in the
-  application. Both count as in-flight from their scheduled time.
-- Sequence per table size: normal, concurrent, concurrent, normal (ABBA),
-  to reduce cache warm-up bias. Index dropped and table vacuumed between
-  runs. Lock modes and waiting sessions sampled every 100 ms.
-- Latency is measured from scheduled arrival time to completion, which is
-  what a caller waiting on checkout experiences.
+  and a 128-character note. For `not-null`, an extra `coupon_code text
+  DEFAULT 'SAVE10'` column is added so mid-run inserts stay non-null.
+- Open-loop traffic throughout: 80 writes/sec (one-row `INSERT`) and 40
+  reads/sec (primary-key `SELECT`), starting 3 seconds before the migration
+  and continuing 2 seconds after it.
+- Separate read and write connection pools (`max_size=20` reads,
+  `max_size=50` writes). At most 50 writers wait inside PostgreSQL; later
+  arrivals queue in the application. Both count as in-flight from their
+  scheduled time.
+- ABBA sequence (`normal,concurrent,concurrent,normal`) to reduce cache
+  warm-up bias. Between runs the migration is reverted and `VACUUM ANALYZE`
+  plus `CHECKPOINT` run.
+- Lock modes and waiting sessions are sampled every 100 ms. Latency is
+  measured from scheduled arrival time to completion.
 
-## Results, median of two runs per mode
+## Scenario 1: `CREATE INDEX` vs `CREATE INDEX CONCURRENTLY`
 
-### 1M rows, orders 214 MB, index 39 MB
+Environment: PostgreSQL 16.2, local embedded instance, 4 CPU VM, tmpfs
+storage. Index target: `(customer_id, status, created_at DESC)`.
 
-| Mode | Index build | Writes completed during build | Peak in-flight writes | Write p95 | Read p95 |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| CREATE INDEX | 1.07 s | 0 of 81 to 90 | 86.5 | 1,030 ms | 42 ms |
-| CREATE INDEX CONCURRENTLY | 1.23 s | 94/95 and 101/101 | 2.5 | 14 ms | 15 ms |
-
-### 3M rows, orders 642 MB, index 116 MB
+### 3M rows, orders 642 MB, index 116 MB (median of two runs per mode)
 
 | Mode | Index build | Writes completed during build | Peak in-flight writes | Write p95 | Read p95 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| CREATE INDEX | 3.60 s | 0 of 287 and 0 of 289 | 289 | 3,438 ms | 26 ms |
-| CREATE INDEX CONCURRENTLY | 4.47 s | 352/352 and 362/362 | 3 | 19 ms | 25 ms |
+| `CREATE INDEX` | 3.60 s | 0 of ~288 (0/287 and 0/289) | 289 | 3,438 ms | 26 ms |
+| `CREATE INDEX CONCURRENTLY` | 4.47 s | 352/352 and 362/362 | 3 | 19 ms | 25 ms |
 
 Baseline write p95 before each build was about 2 ms. No request errored in
-any run. During plain index builds, lock samples showed `ShareLock` granted
-to the index build with `RowExclusiveLock` waiting for writers, and 50
-sessions waiting on locks (the write pool cap). During concurrent builds,
-zero sessions waited on locks and the build held
-`ShareUpdateExclusiveLock`.
+any run.
 
-## Reading the result
+- Plain `CREATE INDEX` held `ShareLock` with `RowExclusiveLock` waiting for
+  writers and 50 sessions waiting on locks (the write pool cap). Reads kept
+  running because `ShareLock` does not conflict with `AccessShareLock`.
+- `CREATE INDEX CONCURRENTLY` held `ShareUpdateExclusiveLock` with zero
+  sessions waiting on locks. It took longer (4.47 s vs 3.60 s) and kept
+  write p95 at 19 ms.
 
-- Plain `CREATE INDEX` does not slow writes down. It stops them for the
-  whole build: zero of roughly 288 scheduled writes completed during the
-  3M-row build, and the queue reached 289 in-flight requests.
-- Reads keep working in both modes, as expected: the plain build's SHARE
-  lock conflicts with writes, not reads. Read p95 rose only from CPU
-  contention.
-- The concurrent build costs about 24% more wall time at 3M rows
-  (4.47 s vs 3.60 s) and keeps write p95 at 19 ms. That trade-off is the
-  honest headline: pay 0.9 seconds of build time, avoid a 3.6 second
-  checkout freeze.
-- At 80 writes/sec the queue grows linearly with build time, so the demo
-  scales with table size. A 3M-row table already freezes long enough to
-  read on video without slow motion.
+### 1M-row reference, orders 214 MB, index 39 MB
 
-## Caveats before publishing numbers
+| Mode | Index build | Writes completed during build | Peak in-flight writes | Write p95 | Read p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `CREATE INDEX` | 1.07 s | 0 of 81 to 90 | 86.5 | 1,030 ms | 42 ms |
+| `CREATE INDEX CONCURRENTLY` | 1.23 s | 94/95 and 101/101 | 2.5 | 14 ms | 15 ms |
 
-- Local VM numbers with tmpfs storage. Absolute times will differ on real
-  disks and production hardware; publish the setup and reproduction
-  command with the numbers, and present them as this machine's result.
-- Writes are single-row inserts and reads are primary-key lookups. Real
-  checkout transactions touching several tables would queue the same way
-  behind the lock, but their baseline latency differs.
-- `CREATE INDEX CONCURRENTLY` has real costs to state in the write-up: it
-  cannot run inside a transaction block, it waits for older transactions
-  that could modify the table, and a failed build can leave an invalid
-  index behind.
-- Synthetic data with a 128 character note. Row width affects table size
-  and therefore build time.
+## Scenario 2: `SET NOT NULL` (direct vs safe sequence)
 
-## Next scope if continued
+Environment: PostgreSQL 16.16 (`postgres:16` Docker container on a laptop).
+Target column: `coupon_code text DEFAULT 'SAVE10'`.
 
-1. Replay UI from the recorded traces: split screen, request lanes, queue
-   counter, lock state. No SQL parser, no auth, no hosted database.
-2. Docker Compose reproduction so anyone can rerun the benchmark.
-3. Second scenario only after the first demo works: a migration that
-   blocks reads too, for contrast.
-4. Three posts: the freeze, the lock mechanism and trade-offs, then the
-   repo with reproduction steps.
+Safe sequence timed as one migration:
+
+```sql
+ALTER TABLE orders ADD CONSTRAINT orders_coupon_code_nn
+  CHECK (coupon_code IS NOT NULL) NOT VALID;
+ALTER TABLE orders VALIDATE CONSTRAINT orders_coupon_code_nn;
+ALTER TABLE orders ALTER COLUMN coupon_code SET NOT NULL;
+ALTER TABLE orders DROP CONSTRAINT orders_coupon_code_nn;
+```
+
+### 3M rows, orders 665 MB (median of two runs per mode)
+
+| Mode | Duration | Writes completed | Reads completed | Peak in-flight (W / R) | Write p95 | Read p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Direct `SET NOT NULL` | 0.404 s | 0/32 (both runs) | 0/16 (both runs) | 32.5 / 16 | 393 ms | 382 ms |
+| Safe `CHECK` + `VALIDATE` sequence | 0.297 s | 23/23 and 24/24 | 11/11 and 12/12 | 1 / 1 | 5.90 ms | 3.61 ms |
+
+- Direct `SET NOT NULL` held `AccessExclusiveLock` while scanning the table.
+  Lock samples recorded `AccessExclusiveLock:granted,AccessShareLock:waiting,RowExclusiveLock:waiting`.
+  Reads froze alongside writes: 0/16 reads and 0/32 writes completed during
+  the migration, and read p95 jumped to 382 ms vs 6.7 ms baseline.
+- The safe sequence used `ShareUpdateExclusiveLock` during `VALIDATE
+  CONSTRAINT`. Lock samples recorded no waiting locks, and all scheduled
+  reads and writes completed during the migration (write p95 5.90 ms, read
+  p95 3.61 ms).
+
+## Caveats and trade-offs
+
+- **Hardware and storage:** absolute numbers vary by hardware, CPU count,
+  and storage speed. The `index` run used tmpfs storage on a 4 CPU VM; the
+  `not-null` run used Docker on a laptop.
+- **`not-null` baseline writes:** in the Docker `not-null` run, baseline
+  write p95 was elevated in both modes (792 ms direct, 825 ms safe) while
+  baseline reads were normal (6.7 ms direct, 6.4 ms safe).
+- **`CONCURRENTLY` trade-offs:** `CREATE INDEX CONCURRENTLY` cannot run
+  inside a transaction block, waits on older transactions that could modify
+  the table, can leave an invalid index behind if it fails, and takes
+  longer than plain `CREATE INDEX` (4.47 s vs 3.60 s at 3M rows).
+- **Synthetic workload:** writes are single-row inserts and reads are
+  primary-key lookups against synthetic rows with a 128-character note.
+  Multi-table checkout transactions queue behind the same locks, with
+  different baseline latency.
+- **Safety:** `validate.py` drops and recreates `orders`. It refuses
+  non-local DSNs unless `--allow-remote-dsn` is passed.
 
 ## Files
 
-- `validate.py`: seed, traffic, migration, lock sampling, summary.
-- `make_chart.py`: chart from the 3M-row traces.
-- `results/validation-1m.json`, `results/validation-3m.json`: raw traces
-  and per-run summaries.
-- `results/migration-freeze-3m.png`: chart.
+- `validate.py`: seed, traffic generator, migration runner, lock sampler, summary.
+- `compose.yaml`: local PostgreSQL 16 Docker setup.
+- `make_chart.py`: chart generator for the 3M-row `CREATE INDEX` trace.
+- `results/validation-1m.json`, `results/validation-3m.json`, `results/validation-not-null-3m.json`: raw traces and summaries.
+- `results/migration-freeze-3m.png`: `CREATE INDEX` chart.
+- `web/`: interactive replay UI reading extracted traces from `web/public/`.

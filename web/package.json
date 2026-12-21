@@ -2,6 +2,9 @@
   "name": "migration-freeze-replay",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "extract": "node scripts/extract-trace.mjs",
     "dev": "vite",

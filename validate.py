@@ -15,10 +15,20 @@ import random
 import statistics
 import time
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import asyncpg
 
 ROOT = Path(__file__).resolve().parent
+
+
+def is_local_dsn(dsn):
+    parsed = urlsplit(dsn)
+    host = parsed.hostname
+    if host is not None:
+        return host.lower() in {"localhost", "127.0.0.1", "::1"}
+    socket_hosts = parse_qs(parsed.query).get("host", [])
+    return any(h.startswith("/") for h in socket_hosts)
 
 
 def pct(values, q):
@@ -294,11 +304,17 @@ async def main():
     parser.add_argument("--sequence", default="normal,concurrent,concurrent,normal")
     parser.add_argument("--out", default=str(ROOT / "results" / "validation.json"))
     parser.add_argument("--dsn", default=os.environ.get("DATABASE_URL"))
+    parser.add_argument("--allow-remote-dsn", action="store_true")
     parser.add_argument("--pgdata", default="/var/tmp/migration-freeze/pgdata")
     args = parser.parse_args()
 
     server = None
     if args.dsn:
+        if not is_local_dsn(args.dsn) and not args.allow_remote_dsn:
+            raise SystemExit(
+                "Refusing to run against non-local DSN because seeding runs "
+                "DROP TABLE IF EXISTS orders. Pass --allow-remote-dsn to override."
+            )
         dsn = args.dsn
     else:
         import pgserver
@@ -307,6 +323,7 @@ async def main():
         server = pgserver.get_server(args.pgdata, cleanup_mode="stop")
         dsn = server.get_uri()
     print(f"postgres up: {dsn.split('@')[-1]}")
+    print("WARNING: seeding will execute DROP TABLE IF EXISTS orders and recreate it.")
     try:
         seed_info = await seed(dsn, args.rows, args.scenario)
         print(f"seeded {seed_info['rows']} rows, {seed_info['table_size']}, "

@@ -276,6 +276,22 @@ async function init(): Promise<void> {
     syncControls();
   };
 
+  const statusBanner = getEl("status-banner");
+
+  const setStatus = (message: string | null, isError = false): void => {
+    if (!message) {
+      statusBanner.hidden = true;
+      statusBanner.textContent = "";
+      statusBanner.classList.remove("is-error");
+      statusBanner.setAttribute("role", "status");
+      return;
+    }
+    statusBanner.hidden = false;
+    statusBanner.textContent = message;
+    statusBanner.classList.toggle("is-error", isError);
+    statusBanner.setAttribute("role", isError ? "alert" : "status");
+  };
+
   const loadScenario = async (next: ScenarioName, updateUrl: boolean): Promise<void> => {
     scenario = next;
     syncScenarioButtons();
@@ -288,6 +304,7 @@ async function init(): Promise<void> {
     try {
       let bundle = cache.get(next);
       if (!bundle) {
+        setStatus(`Loading ${SCENARIO_COPY[next].normalTitle} trace...`);
         const res = await fetch(SCENARIO_COPY[next].tracePath);
         if (!res.ok) {
           throw new Error(`HTTP ${res.status} loading ${SCENARIO_COPY[next].tracePath}`);
@@ -296,6 +313,7 @@ async function init(): Promise<void> {
         cache.set(next, bundle);
       }
       if (scenario !== next) return;
+      setStatus(null);
       trace = bundle;
       applyMetadata(next, bundle, normalEls, concurrentEls, scrub);
       currentTime = reducedMotion
@@ -305,12 +323,14 @@ async function init(): Promise<void> {
       lastFrameMs = performance.now();
       draw();
     } catch (err) {
+      if (scenario !== next) return;
       trace = null;
       playing = false;
-      const stage = document.querySelector(".stage");
-      if (stage) {
-        stage.innerHTML = `<div class="error-state">Failed to load trace data: ${String(err)}</div>`;
-      }
+      setStatus(
+        `Failed to load trace data for ${SCENARIO_COPY[next].normalTitle}: ${String(err)}. Pick another scenario to retry.`,
+        true
+      );
+      syncControls();
     }
   };
 

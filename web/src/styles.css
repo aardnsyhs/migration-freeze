@@ -100,6 +100,75 @@ body {
   color: var(--muted);
 }
 
+.intro-bar {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 24px;
+  flex-wrap: wrap;
+}
+
+.intro-text {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+  max-width: 72ch;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+}
+
+.legend-dot.is-write {
+  background: var(--ink);
+}
+
+.legend-dot.is-read {
+  background: var(--read);
+}
+
+.legend-dot.is-blocked {
+  background: var(--blocked);
+}
+
+.legend-dot.is-completed {
+  background: var(--pass);
+}
+
+.status-banner {
+  padding: 10px 14px;
+  border: 1px solid var(--rule-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+}
+
+.status-banner.is-error {
+  border-color: var(--blocked);
+  color: var(--blocked);
+}
+
 .stage {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -412,14 +481,6 @@ input[type="range"]::-moz-range-thumb {
   color: var(--muted);
 }
 
-.error-state {
-  padding: 24px;
-  border: 1px solid var(--blocked);
-  color: var(--blocked);
-  font-family: var(--mono);
-  font-size: 0.875rem;
-}
-
 @media (max-width: 900px) {
   #app {
     padding: 12px 12px 16px;
@@ -468,10 +529,13 @@ input[type="range"]::-moz-range-thumb {
 
   .controls {
     padding: 10px 12px;
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
   }
 
   .scrub-ticks {
-    font-size: 0.625rem;
+    font-size: 0.6875rem;
   }
 
   .summary-list {

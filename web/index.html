@@ -4,6 +4,18 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Migration Freeze Replay</title>
+    <meta
+      name="description"
+      content="Side-by-side replay of measured PostgreSQL lock queues during CREATE INDEX and SET NOT NULL migrations."
+    />
+    <meta property="og:title" content="Migration Freeze Replay" />
+    <meta
+      property="og:description"
+      content="Side-by-side replay of measured PostgreSQL lock queues during CREATE INDEX and SET NOT NULL migrations."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#f4f4f4" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   </head>
   <body>
     <div id="app">
@@ -28,6 +40,20 @@
         </div>
         <p class="source-note" id="source-note">PostgreSQL 16.2, local VM measurement.</p>
       </header>
+
+      <div class="intro-bar">
+        <p class="intro-text">
+          Recorded open-loop checkout traffic replayed against the migration lock window. Compare when requests queue behind the gate vs when they pass through.
+        </p>
+        <ul class="legend" aria-label="Request dot legend">
+          <li><span class="legend-dot is-write" aria-hidden="true"></span>Write</li>
+          <li><span class="legend-dot is-read" aria-hidden="true"></span>Read</li>
+          <li><span class="legend-dot is-blocked" aria-hidden="true"></span>Blocked</li>
+          <li><span class="legend-dot is-completed" aria-hidden="true"></span>Completed</li>
+        </ul>
+      </div>
+
+      <div class="status-banner" id="status-banner" role="status" aria-live="polite" hidden></div>
 
       <main class="stage" aria-label="Side-by-side migration replay">
         <section class="panel" id="panel-normal" aria-label="CREATE INDEX replay">
