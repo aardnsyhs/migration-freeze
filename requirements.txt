@@ -1,0 +1,3 @@
+asyncpg==0.32.0
+matplotlib
+pgserver==0.1.4
