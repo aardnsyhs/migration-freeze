@@ -20,22 +20,49 @@ const SCENARIO_COPY: Record<
   }
 > = {
   index: {
-    headline: "Writes stop. Reads don't.",
-    sub: "A plain CREATE INDEX holds ShareLock and queues every writer until the build ends. CONCURRENTLY keeps both lanes open at a higher wall-time cost.",
+    headline: "New orders stop. Viewing orders doesn't.",
+    sub: "A busy online shop updates its database while shoppers keep checking out. Each dot is one shopper action moving left to right toward the store's order list.",
     normalTitle: "CREATE INDEX",
     concurrentTitle: "CREATE INDEX CONCURRENTLY",
     freezeFrameS: 3.2,
     tracePath: "./trace-index.json",
   },
   "not-null": {
-    headline: "Reads stop too.",
-    sub: "Direct SET NOT NULL holds AccessExclusiveLock and blocks reads alongside writes. Validating a NOT VALID check constraint first keeps traffic moving.",
+    headline: "Even viewing orders stops.",
+    sub: "A stricter database change locks the whole order list. On the left, shoppers cannot place or even view orders until the change finishes.",
     normalTitle: "SET NOT NULL (direct)",
     concurrentTitle: "CHECK + VALIDATE (safe sequence)",
     freezeFrameS: 0.35,
     tracePath: "./trace-not-null.json",
   },
 };
+
+function storyCaption(scenario: ScenarioName, trace: TraceBundle, t: number): string {
+  const normalEnd = trace.normal.durationS;
+  const concurrentEnd = trace.concurrent.durationS;
+
+  if (t < 0) {
+    return "Before maintenance starts: shoppers are placing orders and viewing them normally on both sides.";
+  }
+
+  if (scenario === "not-null") {
+    if (t < normalEnd) {
+      return "Maintenance starts. On the left, the door slams shut: new orders and people viewing orders are both stuck waiting. On the right, both keep moving.";
+    }
+    if (t < concurrentEnd) {
+      return "The left change just finished and the stuck shoppers rush through; the careful side is still finishing with no freeze.";
+    }
+    return "Both changes are done. Shoppers on the left waited through a full freeze; shoppers on the right never stopped.";
+  }
+
+  if (t < normalEnd) {
+    return "Maintenance starts. On the left, new orders stop going through and pile up behind the locked door while viewing still works. On the right, new orders keep going through.";
+  }
+  if (t < concurrentEnd) {
+    return "The left side finished and the backlog of stuck orders drains out; the careful side takes a little longer to finish, without stopping checkout.";
+  }
+  return "Both changes are done. The careful side took slightly longer overall, and avoided freezing checkout.";
+}
 
 interface PanelEls {
   panel: HTMLElement;
@@ -209,14 +236,14 @@ function applyMetadata(
   normalEls.canvas.setAttribute(
     "aria-label",
     scenario === "not-null"
-      ? "One dot per checkout request moves left to right toward the orders table; direct SET NOT NULL holds AccessExclusiveLock and queues both writes and reads behind the barrier."
-      : "One dot per checkout request moves left to right toward the orders table; plain CREATE INDEX holds ShareLock and queues red writes behind the barrier while blue reads keep flowing."
+      ? "One dot per shopper action moves left to right toward the order list. On the usual side, the door is locked so both new orders and people viewing orders are stuck waiting."
+      : "One dot per shopper action moves left to right toward the order list. On the usual side, the door is locked so new orders pile up in red while people viewing orders keep going."
   );
   concurrentEls.canvas.setAttribute(
     "aria-label",
     scenario === "not-null"
-      ? "One dot per checkout request moves left to right through the open gate during the CHECK NOT VALID and VALIDATE sequence, exiting green as completed."
-      : "One dot per checkout request moves left to right through the open gate during CREATE INDEX CONCURRENTLY, exiting green as completed while blue reads keep flowing."
+      ? "One dot per shopper action moves left to right through an open door using the careful multi-step change, so both new orders and people viewing orders finish without waiting."
+      : "One dot per shopper action moves left to right through an open door using the careful change, so new orders finish green and people viewing orders keep going."
   );
 
   scrub.min = String(min);
@@ -248,15 +275,15 @@ function applyMetadata(
   if (scenario === "not-null") {
     setVerdictStats([
       [
-        "Read p95 (direct vs safe)",
+        "Slowest typical view wait (read p95)",
         `${formatMs(normal.readP95Ms)} vs ${formatMs(concurrent.readP95Ms)}`,
       ],
       [
-        "Reads completed",
+        "Page views finished during change",
         `${formatMedianCount(normal.readsCompleted)}/${formatMedianCount(normal.readsScheduled)} vs ${formatMedianCount(concurrent.readsCompleted)}/${formatMedianCount(concurrent.readsScheduled)}`,
       ],
       [
-        "Duration",
+        "Total change time",
         `${normal.durationS.toFixed(2)}s vs ${concurrent.durationS.toFixed(2)}s`,
       ],
     ]);
@@ -278,15 +305,15 @@ function applyMetadata(
   } else {
     setVerdictStats([
       [
-        "Peak in flight (plain vs concurrent)",
+        "Most orders stuck at once (peak in flight)",
         `${normal.peakInflightWrites} vs ${concurrent.peakInflightWrites}`,
       ],
       [
-        "Write p95",
+        "Slowest typical checkout wait (write p95)",
         `${formatMs(normal.writeP95Ms)} vs ${formatMs(concurrent.writeP95Ms)}`,
       ],
       [
-        "Duration",
+        "Total change time",
         `${normal.durationS.toFixed(2)}s vs ${concurrent.durationS.toFixed(2)}s`,
       ],
     ]);
@@ -365,6 +392,7 @@ async function init(): Promise<void> {
 
   const draw = (): void => {
     if (!trace) return;
+    getEl("story-caption").textContent = storyCaption(scenario, trace, currentTime);
     const normalSnap = renderPanel(normalEls.canvas, trace.normal, scenario, currentTime);
     const concurrentSnap = renderPanel(
       concurrentEls.canvas,

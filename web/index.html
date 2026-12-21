@@ -45,66 +45,73 @@
           <p class="hero-sub" id="hero-sub">
             Recorded open-loop checkout traffic replayed against the migration lock window.
           </p>
-          <ul class="legend" aria-label="Request dot legend">
-            <li><span class="legend-dot is-write" aria-hidden="true"></span>Write</li>
-            <li><span class="legend-dot is-read" aria-hidden="true"></span>Read</li>
-            <li><span class="legend-dot is-blocked" aria-hidden="true"></span>Blocked queue</li>
-            <li><span class="legend-dot is-completed" aria-hidden="true"></span>Completed</li>
+          <ul class="legend" aria-label="What the dots mean">
+            <li><span class="legend-dot is-write" aria-hidden="true"></span>New order</li>
+            <li><span class="legend-dot is-read" aria-hidden="true"></span>Viewing order</li>
+            <li><span class="legend-dot is-blocked" aria-hidden="true"></span>Stuck waiting</li>
+            <li><span class="legend-dot is-completed" aria-hidden="true"></span>Order done</li>
           </ul>
         </div>
         <dl class="verdict-stats" id="verdict-stats" aria-label="Median benchmark verdict"></dl>
       </section>
 
+      <p class="story-caption" id="story-caption" aria-live="polite"></p>
       <div class="status-banner" id="status-banner" role="status" aria-live="polite" hidden></div>
 
       <main class="stage" aria-label="Side-by-side migration replay">
         <section class="panel" id="panel-normal" aria-label="CREATE INDEX replay">
           <div class="panel-head">
             <div class="panel-identity">
-              <h2 class="sql-title" id="title-normal">CREATE INDEX</h2>
+              <div class="panel-title-group">
+                <h2 class="sql-title" id="title-normal">CREATE INDEX</h2>
+                <span class="panel-sub" id="subtitle-normal">the usual way</span>
+              </div>
               <p class="lock-readout" id="lock-normal">
                 <span class="lock-swatch" id="swatch-normal" aria-hidden="true"></span>
-                <span id="lock-text-normal">Idle</span>
+                <span id="lock-text-normal">No lock</span>
               </p>
             </div>
             <div class="hero-counter">
               <span class="hero-counter-value" id="inflight-writes-normal">0</span>
-              <span class="hero-counter-label">in-flight writes</span>
+              <span class="hero-counter-label">orders waiting</span>
             </div>
           </div>
           <div class="panel-counters">
-            <span>Writes done <strong id="completed-writes-normal">0</strong></span>
-            <span>In-flight reads <strong id="inflight-reads-normal">0</strong></span>
-            <span>Reads done <strong id="completed-reads-normal">0</strong></span>
+            <span>Orders done <strong id="completed-writes-normal">0</strong></span>
+            <span>Viewers waiting <strong id="inflight-reads-normal">0</strong></span>
+            <span>Views done <strong id="completed-reads-normal">0</strong></span>
             <span>Progress <strong id="progress-normal">0%</strong></span>
           </div>
           <div class="canvas-wrap">
-            <canvas id="canvas-normal" aria-label="Write and read request flow during CREATE INDEX"></canvas>
+            <canvas id="canvas-normal" aria-label="New orders and people viewing orders during the usual database change"></canvas>
           </div>
         </section>
 
         <section class="panel" id="panel-concurrent" aria-label="CREATE INDEX CONCURRENTLY replay">
           <div class="panel-head">
             <div class="panel-identity">
-              <h2 class="sql-title" id="title-concurrent">CREATE INDEX CONCURRENTLY</h2>
+              <div class="panel-title-group">
+                <h2 class="sql-title" id="title-concurrent">CREATE INDEX CONCURRENTLY</h2>
+                <span class="panel-sub" id="subtitle-concurrent">the careful way</span>
+              </div>
               <p class="lock-readout" id="lock-concurrent">
                 <span class="lock-swatch" id="swatch-concurrent" aria-hidden="true"></span>
-                <span id="lock-text-concurrent">Idle</span>
+                <span id="lock-text-concurrent">No lock</span>
               </p>
             </div>
             <div class="hero-counter">
               <span class="hero-counter-value" id="inflight-writes-concurrent">0</span>
-              <span class="hero-counter-label">in-flight writes</span>
+              <span class="hero-counter-label">orders waiting</span>
             </div>
           </div>
           <div class="panel-counters">
-            <span>Writes done <strong id="completed-writes-concurrent">0</strong></span>
-            <span>In-flight reads <strong id="inflight-reads-concurrent">0</strong></span>
-            <span>Reads done <strong id="completed-reads-concurrent">0</strong></span>
+            <span>Orders done <strong id="completed-writes-concurrent">0</strong></span>
+            <span>Viewers waiting <strong id="inflight-reads-concurrent">0</strong></span>
+            <span>Views done <strong id="completed-reads-concurrent">0</strong></span>
             <span>Progress <strong id="progress-concurrent">0%</strong></span>
           </div>
           <div class="canvas-wrap">
-            <canvas id="canvas-concurrent" aria-label="Write and read request flow during CREATE INDEX CONCURRENTLY"></canvas>
+            <canvas id="canvas-concurrent" aria-label="New orders and people viewing orders during the careful database change"></canvas>
           </div>
         </section>
       </main>

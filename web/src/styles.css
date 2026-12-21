@@ -244,6 +244,30 @@ input[type="range"]:focus-visible {
   color: var(--blocked-light);
 }
 
+.story-caption {
+  margin: 0;
+  padding: 9px 14px;
+  border-left: 3px solid var(--ink);
+  background: #ebe8e0;
+  color: var(--ink);
+  font-size: 0.9rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.panel-title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 6px 10px;
+  flex-wrap: wrap;
+}
+
+.panel-sub {
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  color: var(--surface-muted);
+}
+
 /* Dark observatory stage */
 .stage {
   display: grid;
