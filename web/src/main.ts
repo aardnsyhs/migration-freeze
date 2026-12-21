@@ -20,7 +20,7 @@ const SCENARIO_COPY: Record<
   }
 > = {
   index: {
-    headline: "New orders stop. Viewing orders doesn't.",
+    headline: "New orders stop. Viewing doesn't.",
     sub: "A busy online shop updates its database while shoppers keep checking out. Each dot is one shopper action moving left to right toward the store's order list.",
     normalTitle: "CREATE INDEX",
     concurrentTitle: "CREATE INDEX CONCURRENTLY",
