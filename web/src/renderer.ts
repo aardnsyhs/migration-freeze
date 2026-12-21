@@ -355,12 +355,15 @@ export function renderPanel(
   const writeMidY = laneTop + writeLaneH * 0.55;
   const readMidY = readLaneTop + readLaneH * 0.62;
 
-  // Pick one deterministic representative write to follow: first write arriving at or after t=0.
+  // Pick one deterministic representative write to follow: the earliest write
+  // arriving at or after t=0 (requests are not sorted by arrival, so scan all).
   let followIdx = -1;
+  let followS = Infinity;
   for (let i = 0; i < run.requests.length; i++) {
-    if (run.requests[i][0] === 0 && run.requests[i][1] >= 0) {
+    const [kind, s] = run.requests[i];
+    if (kind === 0 && s >= 0 && s < followS) {
+      followS = s;
       followIdx = i;
-      break;
     }
   }
   let followPos: { x: number; y: number; s: number; e: number; waiting: boolean } | null = null;
